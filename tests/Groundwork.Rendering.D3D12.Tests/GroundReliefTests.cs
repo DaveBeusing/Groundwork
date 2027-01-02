@@ -14,7 +14,7 @@ public sealed partial class PresentationSmokeTests
     public void GroundTexturesDeepMeetTheReliefThatAFineMarchFinds(int repeats, float most)
     {
         // Stones of about 20 cm and 5 cm with a spread of 15 mm.
-        var relief = ReliefOfStones(GroundStones(128, .5f), repeats, false);
+        var relief = ReliefOfStones(GroundStones(128, .5f), repeats);
         var random = new Random(5);
         foreach (var facing in new[] { 1, .8f, .5f, .25f })
         {
@@ -65,7 +65,7 @@ public sealed partial class PresentationSmokeTests
         }
 
         // On both sides of each angle with a whole number of steps the eye sees the same place.
-        var relief = ReliefOfStones(GroundStones(128, .5f), 512, false);
+        var relief = ReliefOfStones(GroundStones(128, .5f), 512);
         for (var steps = 5; steps <= 11; steps++)
         {
             var facing = 1 - (steps - 4) / 8f;
@@ -87,7 +87,7 @@ public sealed partial class PresentationSmokeTests
     [TestMethod]
     public void GroundTexturesDeepFadeWithoutAnEdgeAndStayBelowThreeCentimetres()
     {
-        var relief = ReliefOfStones(GroundStones(64, .5f), 128, false);
+        var relief = ReliefOfStones(GroundStones(64, .5f), 128);
         var toLight = Vector3.Normalize(new(1, .3f, .5f));
         // An eye at 1.7 m, and ground from the feet to where the relief has ended. One step is 2 mm.
         var eye = new Vector3(0, 0, 1.7f);
@@ -110,6 +110,39 @@ public sealed partial class PresentationSmokeTests
     }
 
     [TestMethod]
+    public void GroundTexturesDeepDoNotJumpBetweenScatteredPieces()
+    {
+        // One step is a tenth of a millimetre, and a piece is 25 cm wide.
+        var stones = GroundStones(64, .5f);
+        var eye = new Vector3(.4f, .3f, 1);
+        int pieces = 0, jumps = 0;
+        double depth = 0;
+        const int places = 20_000;
+        var last = See(0, out var before);
+        for (var index = 1; index < places; index++)
+        {
+            var next = See(index, out var share);
+            // The piece changes only where no depth is left. A stone may still hide what lies behind it.
+            if ((next - last).Length() > .005f) jumps++;
+            if (Math.Min(share, before) < .01f) pieces++;
+            depth += share;
+            (last, before) = (next, share);
+        }
+        Console.WriteLine($"GROUND relief between pieces: {jumps} jumps, {pieces} places without depth, mean depth {depth / places:P0}");
+        Assert.IsGreaterThan(5, pieces);
+        Assert.IsLessThan(places / 100, jumps);
+        Assert.IsGreaterThan(.75, depth / places);
+
+        Vector3 See(int index, out float share)
+        {
+            var place = new Vector3(-.6f + 1e-4f * index, .17f + .37e-4f * index, 0);
+            var relief = ReliefOfStones(stones, 512, place);
+            share = relief.Share;
+            return relief.See(place, Vector3.UnitZ, eye, Vector3.UnitZ).Place;
+        }
+    }
+
+    [TestMethod]
     public void GroundTexturesDeepThrowShadowsAwayFromTheSun()
     {
         // A wall of 2 cm at x from 0 to 10 cm on ground that lies 1 cm deep.
@@ -121,7 +154,7 @@ public sealed partial class PresentationSmokeTests
         Assert.AreEqual(1, relief.Shade(new(-.01f, 0, 0), -.01f, Vector3.UnitZ, Vector3.UnitZ, 1), 1e-6f, "A sun straight above.");
 
         // Stones keep most of the sunlight, and a low sun loses more than a high one.
-        var stones = ReliefOfStones(GroundStones(128, .5f), 256, false);
+        var stones = ReliefOfStones(GroundStones(128, .5f), 256);
         float high = Mean(.8f), middle = Mean(.5f), flat = Mean(.2f);
         Console.WriteLine($"GROUND relief sunlight: {high:P1}, {middle:P1}, {flat:P1}");
         Assert.IsGreaterThan(.97f, high);
@@ -153,7 +186,6 @@ public sealed partial class PresentationSmokeTests
         GroundTexture ground = new(stones, new(tone), rise, 0, repeats, Scattered: scattered, ReliefMeters: ReliefSpread);
         var flat = ground with { ReliefMeters = 0 };
         var set = new GroundTextureSet([flat, flat, ground, flat, flat, flat]);
-        var relief = ReliefOfStones(stones, repeats, scattered);
         var origin = PlanetLocalFrame.Create(default);
         // The eye looks at the wall at an angle, from half a metre in front of it. A texel then stays larger than a pixel.
         var camera = GrainCamera(origin, -1, true) with { Forward = Vector3.Normalize(new(.6f, .2f, -1)), GroundTextures = true, Tint = Vector4.One };
@@ -169,7 +201,7 @@ public sealed partial class PresentationSmokeTests
             var reach = MathF.Tan(camera.FieldOfView / 2);
             var ray = camera.Forward + right * ((2 * (x + .5f) / width - 1) * reach * width / height) + up * ((1 - 2 * (y + .5f) / height) * reach);
             var place = eye - ray * (eye.Z / ray.Z);
-            var (seen, _, sunlight) = relief.See(place, Vector3.UnitZ, eye, camera.Sunlight!.Value.Direction);
+            var (seen, _, sunlight) = ReliefOfStones(stones, repeats, scattered ? place : null).See(place, Vector3.UnitZ, eye, camera.Sunlight!.Value.Direction);
             expected[y * width + x] = Expected(seen, sunlight);
             if (Math.Abs(Expected(place, 1) - expected[y * width + x]) > 3) moved++;
         }
@@ -212,11 +244,13 @@ public sealed partial class PresentationSmokeTests
         }
     }
 
-    // Ground in the plane of x and y.
-    private static GroundReliefReference ReliefOfStones(CookedTexture texture, int repeats, bool scattered) => new(place =>
+    // Ground in the plane of x and y. Scattered ground has the depth of the strongest piece at a pixel.
+    private static GroundReliefReference ReliefOfStones(CookedTexture texture, int repeats, Vector3? pixel = null)
     {
-        double u = place.X * repeats / (double)GroundTextureSet.PeriodMeters, v = place.Y * repeats / (double)GroundTextureSet.PeriodMeters;
-        var value = scattered ? ScatteredGroundReference.Scattered(texture, 2, 2, u, v, repeats) : ScatteredGroundReference.Plain(texture, u, v);
-        return ReliefSpread * GroundTexture.ReadHeight(255 * value.W);
-    }, 2 * ReliefSpread);
+        const double period = GroundTextureSet.PeriodMeters;
+        Func<double, double, float> height = (u, v) => ScatteredGroundReference.Plain(texture, u, v).W;
+        var share = 1f;
+        if (pixel is { } at) (height, share) = ScatteredGroundReference.Strongest(texture, 2, 2, at.X * repeats / period, at.Y * repeats / period, repeats);
+        return new(place => ReliefSpread * GroundTexture.ReadHeight(255 * height(place.X * repeats / period, place.Y * repeats / period)), 2 * ReliefSpread, share);
+    }
 }

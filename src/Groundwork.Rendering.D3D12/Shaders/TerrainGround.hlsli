@@ -104,6 +104,7 @@ float FindGroundPieces(float2 uv, out float2 first, out float2 second)
     return (2 * high + low - 1) / max(1 - 3 * low, 1e-6);
 }
 
+// From this lead on a pixel shows one piece alone.
 static const float GroundPieceReach = GroundPieceSeam + GroundPieceRelief;
 
 // The line between two pieces follows the height of the texture, so stones stay whole.
@@ -128,7 +129,7 @@ float4 ScatterGround(uint kind, uint axis, float2 uv, float2 dx, float2 dy, floa
     return one;
 }
 
-// One kind near the eye, seen along one axis. All rays of a pixel keep the two pieces that it shows without depth.
+// One kind near the eye, seen along one axis. With scattered pieces it is the strongest one at the pixel.
 struct GroundRelief
 {
     uint Kind;
@@ -136,129 +137,44 @@ struct GroundRelief
     float Scale;
     float Level;
     float Spread; // In metres, faded.
-    bool Scattered;
-    float2 Uv;
-    float2 One; // Place of the pixel in its first piece.
-    float2x2 OneTurn;
-    float2 First; // Corners of both pieces.
-    float2 Second;
+    float2 Place; // Of the pixel in the texture.
+    float2x2 Turn;
 };
 
-// Places in the texture and the lead of the first piece as a fraction. Its two parts change almost evenly along a ray, but the lead does not.
-struct GroundReliefRay
+// The way in the texture for a way in metres.
+float2 TurnGroundRelief(GroundRelief relief, float3 way)
 {
-    float2 One;
-    float2 OneWay;
-    bool Mixed; // Without it the whole ray stays in the first piece, and the rest is not used.
-    float2 Other;
-    float2 OtherWay;
-    float2 Lead;
-    float2 LeadWay;
-};
-
-float2 GroundPlane(uint axis, float3 value)
-{
-    return axis == 0 ? value.yz : axis == 1 ? value.zx : value.xy;
-}
-
-float2 PlaceGroundReliefPiece(GroundRelief relief, float2 corner, out float2x2 rotation)
-{
-    return PlaceGroundPiece(relief.Kind, relief.Axis, relief.Uv, corner, GroundPieces * round(relief.Scale * GroundPeriod), rotation);
-}
-
-void FindGroundReliefPieces(inout GroundRelief relief, float3 position)
-{
-    relief.Uv = GroundPlane(relief.Axis, position * relief.Scale);
-    relief.One = relief.Uv;
-    relief.OneTurn = float2x2(1, 0, 0, 1);
-    relief.First = 0;
-    relief.Second = 0;
-    relief.Scattered = GroundShape[relief.Kind].w > 0;
-    [branch] if (relief.Scattered)
-    {
-        FindGroundPieces(relief.Uv, relief.First, relief.Second);
-        relief.One = PlaceGroundReliefPiece(relief, relief.First, relief.OneTurn);
-    }
-}
-
-// The same lead as in FindGroundPieces, as a fraction, at a place that lies some way from the pixel.
-float2 LeadGroundRelief(GroundRelief relief, float2 away)
-{
-    float2 uv = relief.Uv + away;
-    float2 sides = GroundPieces * float2(uv.x - 0.5 * uv.y, uv.y);
-    float2 one = sides - relief.First;
-    float2 other = sides - relief.Second;
-    // The weight of a corner falls evenly to zero at its six neighbours.
-    float first = max(1 - max(abs(one.x + one.y), max(abs(one.x), abs(one.y))), 0);
-    float second = max(1 - max(abs(other.x + other.y), max(abs(other.x), abs(other.y))), 0);
-    return float2(first - second, max(first + second - 2 * max(1 - first - second, 0), 0.01));
-}
-
-// A ray that starts away from the pixel. The way is that for each metre of height, and the span its whole height.
-GroundReliefRay FollowGroundRelief(GroundRelief relief, float3 away, float3 way, float span)
-{
-    float2 start = GroundPlane(relief.Axis, away * relief.Scale);
-    float2 along = GroundPlane(relief.Axis, way * relief.Scale);
-    GroundReliefRay ray;
-    ray.One = relief.One + mul(relief.OneTurn, start);
-    ray.OneWay = mul(relief.OneTurn, along);
-    ray.Mixed = false;
-    ray.Other = 0;
-    ray.OtherWay = 0;
-    ray.Lead = 1;
-    ray.LeadWay = 0;
-    [branch] if (relief.Scattered)
-    {
-        ray.Lead = LeadGroundRelief(relief, start);
-        float2 last = LeadGroundRelief(relief, start + span * along);
-        ray.LeadWay = (last - ray.Lead) / max(span, 1e-6);
-        // Between both ends the lead is never smaller than at one of them.
-        ray.Mixed = ray.Lead.x < GroundPieceReach * ray.Lead.y || last.x < GroundPieceReach * last.y;
-        [branch] if (ray.Mixed)
-        {
-            float2x2 rotation;
-            ray.Other = PlaceGroundReliefPiece(relief, relief.Second, rotation) + mul(rotation, start);
-            ray.OtherWay = mul(rotation, along);
-        }
-    }
-    return ray;
+    way *= relief.Scale;
+    return mul(relief.Turn, relief.Axis == 0 ? way.yz : relief.Axis == 1 ? way.zx : way.xy);
 }
 
 // Height in metres above the surface, which is the middle of the texture. GroundReliefReference is the CPU reference.
-// Mixed is a literal, so a ray in one piece has a loop without the other one.
-float GroundReliefHeight(GroundRelief relief, GroundReliefRay ray, float along, bool mixed)
+float GroundReliefHeight(GroundRelief relief, float2 place)
 {
-    float height = 0;
-    if (mixed)
-    {
-        float2 parts = ray.Lead + along * ray.LeadWay;
-        float lead = parts.x / parts.y;
-        float one = 0, other = 0;
-        [branch] if (lead > -GroundPieceReach)
-            one = GroundLayers.SampleLevel(GroundSampler, float3(ray.One + along * ray.OneWay, relief.Kind), relief.Level).a;
-        [branch] if (lead < GroundPieceReach)
-            other = GroundLayers.SampleLevel(GroundSampler, float3(ray.Other + along * ray.OtherWay, relief.Kind), relief.Level).a;
-        height = abs(lead) >= GroundPieceReach ? one + other : lerp(other, one, ShareGroundPieces(lead, one, other));
-    }
-    else
-        height = GroundLayers.SampleLevel(GroundSampler, float3(ray.One + along * ray.OneWay, relief.Kind), relief.Level).a;
+    float height = GroundLayers.SampleLevel(GroundSampler, float3(place, relief.Kind), relief.Level).a;
     // The texture holds high and deep places compressed. At the limit the root is 1 / sqrt(1 + limit^2).
     const float root = rsqrt(1 + GroundReliefLimit * GroundReliefLimit);
     float part = clamp((height * 255 - 128) / 127, -GroundReliefLimit * root, GroundReliefLimit * root);
     return relief.Spread * part * rsqrt(1 - part * part);
 }
 
-float MarchGroundRelief(GroundRelief relief, GroundReliefRay ray, float limit, float steps, bool mixed)
+// Returns the height where the view ray meets the relief. The ray passes the pixel at height zero, moves by the way for
+// each metre down and runs from the highest to the lowest height, so a texture at its middle height moves nothing.
+float MeetGroundRelief(GroundRelief relief, float3 way, float facing)
 {
+    float2 along = TurnGroundRelief(relief, way);
+    float limit = GroundReliefLimit * relief.Spread;
+    // A whole number of equal steps would jump with the angle and draw rings around the eye. So the last step is shorter.
+    float steps = 4 + 8 * (1 - facing);
     float fall = 2 * limit / steps;
     float high = limit;
-    float above = limit - GroundReliefHeight(relief, ray, 0, mixed);
+    float above = limit - GroundReliefHeight(relief, relief.Place - limit * along);
     // Rounding may miss the deepest ground.
     float met = -limit;
     [loop] for (uint index = 1; index < steps + 1; index++)
     {
         float low = max(limit - index * fall, -limit);
-        float below = low - GroundReliefHeight(relief, ray, limit - low, mixed);
+        float below = low - GroundReliefHeight(relief, relief.Place - low * along);
         [branch] if (below <= 0)
         {
             // A straight line between both heights meets the ray here.
@@ -271,50 +187,23 @@ float MarchGroundRelief(GroundRelief relief, GroundReliefRay ray, float limit, f
     return met;
 }
 
-// Returns the height where the view ray meets the relief. The ray passes the pixel at height zero, moves by the way for
-// each metre down and runs from the highest to the lowest height, so a texture at its middle height moves nothing.
-float MeetGroundRelief(GroundRelief relief, float3 way, float facing)
-{
-    float limit = GroundReliefLimit * relief.Spread;
-    GroundReliefRay ray = FollowGroundRelief(relief, -limit * way, way, 2 * limit);
-    // A whole number of equal steps would jump with the angle and draw rings around the eye. So the last step is shorter.
-    float steps = 4 + 8 * (1 - facing);
-    float met;
-    [branch] if (ray.Mixed)
-        met = MarchGroundRelief(relief, ray, limit, steps, true);
-    else
-        met = MarchGroundRelief(relief, ray, limit, steps, false);
-    return met;
-}
-
-// How far the relief rises above a ray toward the sun at most. The ray starts at the height and ends at the limit.
-float CoverGroundRelief(GroundRelief relief, GroundReliefRay ray, float limit, float height, bool mixed)
+// Share of the sunlight that the relief leaves, from a short way toward the sun. Away leads from the pixel to the met place.
+float ShadeGroundRelief(GroundRelief relief, float3 normal, float3 toLight, float3 away, float height)
 {
     const uint steps = 5;
+    float limit = GroundReliefLimit * relief.Spread;
+    float rise = dot(normal, toLight);
+    // A very low sun would need a long way. Its shadows are cut instead.
+    float2 along = TurnGroundRelief(relief, (toLight - rise * normal) / max(rise, 0.15));
+    float2 start = relief.Place + TurnGroundRelief(relief, away);
     float covered = 0;
     [loop] for (uint index = 1; index <= steps; index++)
     {
         // Short steps first, because near stones matter most.
         float part = index / (float)steps;
-        float along = (limit - height) * part * part;
-        covered = max(covered, GroundReliefHeight(relief, ray, along, mixed) - height - along);
+        float ray = (limit - height) * part * part;
+        covered = max(covered, GroundReliefHeight(relief, start + ray * along) - height - ray);
     }
-    return covered;
-}
-
-// Share of the sunlight that the relief leaves, from a short way toward the sun. Away leads from the pixel to the met place.
-float ShadeGroundRelief(GroundRelief relief, float3 normal, float3 toLight, float3 away, float height)
-{
-    float limit = GroundReliefLimit * relief.Spread;
-    float rise = dot(normal, toLight);
-    // A very low sun would need a long way. Its shadows are cut instead.
-    float3 way = (toLight - rise * normal) / max(rise, 0.15);
-    GroundReliefRay ray = FollowGroundRelief(relief, away, way, limit - height);
-    float covered;
-    [branch] if (ray.Mixed)
-        covered = CoverGroundRelief(relief, ray, limit, height, true);
-    else
-        covered = CoverGroundRelief(relief, ray, limit, height, false);
     return 1 - saturate(covered / max(0.25 * limit, 1e-9));
 }
 
@@ -409,8 +298,16 @@ void ApplyGroundRelief(uint kind, float strength, float3 axes, float3 eye, float
     relief.Axis = axes.x >= axes.y && axes.x >= axes.z ? 0 : axes.y >= axes.z ? 1 : 2;
     relief.Scale = scale;
     relief.Level = max(texel + log2(size.x), 0);
+    relief.Place = (relief.Axis == 0 ? position.yz : relief.Axis == 1 ? position.zx : position.xy) * scale;
+    relief.Turn = float2x2(1, 0, 0, 1);
+    [branch] if (GroundShape[kind].w > 0)
+    {
+        // Rays stay in the strongest piece. Its depth ends at the line to the next one, so none jumps there.
+        float2 first, second;
+        strength *= saturate(FindGroundPieces(relief.Place, first, second) / GroundPieceReach);
+        relief.Place = PlaceGroundPiece(kind, relief.Axis, relief.Place, first, GroundPieces * round(scale * GroundPeriod), relief.Turn);
+    }
     relief.Spread = strength * GroundMean[kind].w;
-    FindGroundReliefPieces(relief, position);
     float3 way = (view + facing * normal) / facing;
     float height = MeetGroundRelief(relief, way, facing);
     position -= height * way;

@@ -5,7 +5,8 @@ namespace Groundwork.Rendering.D3D12.Tests;
 /// <summary>CPU reference of ApplyGroundRelief in TerrainGround.hlsli. Heights and places are in metres.</summary>
 /// <param name="Height">Height above the middle of the surface at a place on it, at full strength.</param>
 /// <param name="Limit">Greatest height of the texture at full strength.</param>
-internal readonly record struct GroundReliefReference(Func<Vector3, float> Height, float Limit)
+/// <param name="Share">Share of the depth that other reasons than the eye leave.</param>
+internal readonly record struct GroundReliefReference(Func<Vector3, float> Height, float Limit, float Share = 1)
 {
     /// <summary>Share of the depth that is left at this distance and this cosine between view and surface.</summary>
     internal static float Strength(float distance, float facing) =>
@@ -19,7 +20,7 @@ internal readonly record struct GroundReliefReference(Func<Vector3, float> Heigh
         var distance = (eye - place).Length();
         var view = (place - eye) / distance;
         var facing = -Vector3.Dot(view, normal);
-        var strength = Strength(distance, facing);
+        var strength = Share * Strength(distance, facing);
         if (strength <= 0) return (place, 0, 1);
         var (seen, height) = Meet(place, normal, view, strength, Steps(facing));
         return (seen, height, float.Lerp(1, Shade(seen, height, normal, toLight, strength), strength));

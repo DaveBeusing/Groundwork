@@ -63,7 +63,8 @@ Alpha holds the heights compressed, so that rare high stones keep their shape:
 `GroundTexture.ReadHeight` is the definition. The depth belongs to the strongest kind. It fades
 out between 5 and 8 m, at view angles between 14 and 6 degrees above the ground, where another kind reaches an
 equal share, where the projection changes, and where pieces or the larger copy
-give way to another size. A kind that leaves the value off keeps its pixels.
+give way to another size. With scattered pieces it follows the strongest piece and ends at the line
+to the next one, which takes 18 % of the depth on average. A kind that leaves the value off keeps its pixels.
 `GroundReliefReference` in the tests is the CPU reference. For stones of 5 cm
 half of the places lie within 2 mm of a march with 4,000 steps, also at a flat angle.
 There, a narrow stone can be missed now and then.
@@ -99,7 +100,7 @@ larger copy are not measured, and neither are cliffs on textures.
 Scattered kinds have the limit of 0.15 ms more with ground over the whole screen.
 `ground-textures-small` is the costly case, where a larger copy takes over in the middle of the image.
 On the reference laptop they take 0.07 and 0.09 ms more. The ground of these views has one projection.
-Depth has the limit of 0.25 ms more while looking at the ground, `ground-textures-deep`
-minus `ground-textures`, and with scattered pieces `ground-textures-deep-scattered` minus `ground-textures-scattered`.
-A version that kept two pieces for every ray took 0.24 and 0.27 ms. Now a ray that stays in one piece,
-or in a kind without pieces, never looks at a second one. This is not measured yet.
+Depth has the limit of 0.25 ms more while looking at the ground, `ground-textures-deep` minus
+`ground-textures`. On the reference laptop it takes 0.16 ms. With scattered pieces, `ground-textures-deep-scattered`
+minus `ground-textures-scattered`, it took 0.31 ms while the rays followed both pieces. The current version, which
+follows one, is not measured yet.
