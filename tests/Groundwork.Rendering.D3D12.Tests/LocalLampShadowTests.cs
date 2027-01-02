@@ -68,10 +68,11 @@ public sealed partial class PresentationSmokeTests
         var scene = new RenderScene(Matrix4x4.Identity, Vector4.One, Matrix4x4.Identity, 0.8f, 0.1f, 100);
         // The prop is a square of 2 m, 5 m before the eye.
         var lamp = new RenderLamp(new(0.2f, 0.1f, -3), new(6, 5, 4), 12) { CastsShadow = true };
+        _ = Draw(lamp); // The first frame uploads the prop, so its map holds the terrain alone.
         AssertLampRays(Draw(lamp), scene, lamp, Vector3.UnitZ, -6, Vector3.UnitX, Vector3.UnitY, Vector2.One, -5);
-        Assert.AreEqual(1ul, fixture.Gpu.RecordedLampShadows);
+        Assert.AreEqual(2ul, fixture.Gpu.RecordedLampShadows, "A prop that arrives draws the map again.");
         _ = Draw(lamp);
-        Assert.AreEqual(1ul, fixture.Gpu.RecordedLampShadows, "Still props keep the map.");
+        Assert.AreEqual(2ul, fixture.Gpu.RecordedLampShadows, "Still props keep the map.");
 
         // Here the prop is the body of the lamp, 10 cm behind it.
         var body = lamp with { Position = new(0.2f, 0.1f, -4.9f), Color = new(1), ShadowStartMeters = 0.3f };
