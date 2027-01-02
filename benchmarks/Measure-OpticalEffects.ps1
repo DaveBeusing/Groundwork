@@ -92,6 +92,7 @@ try {
             plumesUs = Get-Median @($_.Group.MedianPlumesMicroseconds)
             waterUs = Get-Median @($_.Group.MedianWaterMicroseconds)
             terrainUs = Get-Median @($_.Group.MedianTerrainMicroseconds)
+            occlusionUs = Get-Median @($_.Group.MedianOcclusionMicroseconds)
             cloudShadowUs = Get-Median @($_.Group.MedianCloudShadowMicroseconds)
         }
     })
