@@ -212,6 +212,55 @@ public sealed class VolumeOpticalDistantTerrainTests
         Assert.IsFalse(whole.CompletesScene(eye, farthest - 1));
     }
 
+    [TestMethod]
+    [DataRow(false)]
+    [DataRow(true)]
+    public void ASurfaceColorsAndRaisesOnlyTheSheet(bool appearance)
+    {
+        var (field, window, frame) = Source();
+        var natural = PlanetDistantTerrain.Build(field, window, 200);
+        var wooded = natural.WithSurface(static (in PlanetDistantPlace place) => new(0x40002000u | place.Material, 3));
+        static uint? Near(PlanetVector position, Vector3 normal, ushort material) => 0xff0000ff;
+        var before = D3D12Renderer.PackVolumeTerrainWithDistant([natural.Mesh], natural.Mesh, frame, long.MaxValue, long.MaxValue, Near,
+            out _, out _, appearance)!;
+        var after = D3D12Renderer.PackVolumeTerrainWithDistant([natural.Mesh], wooded.Mesh, frame, long.MaxValue, long.MaxValue, Near,
+            out var rejected, out var included, appearance)!;
+        Assert.IsTrue(included && !rejected);
+        Assert.IsTrue(before.Instances[0].Mesh.Colors.SequenceEqual(after.Instances[0].Mesh.Colors) &&
+            before.Instances[0].Mesh.Positions.SequenceEqual(after.Instances[0].Mesh.Positions));
+        var sheet = after.Instances[1].Mesh;
+        Assert.IsTrue(sheet.Colors.SequenceEqual(wooded.Mesh.Colors));
+        Assert.IsFalse(sheet.Positions.SequenceEqual(before.Instances[1].Mesh.Positions));
+        Assert.IsTrue(sheet.PackedNormals.SequenceEqual(before.Instances[1].Mesh.PackedNormals));
+        Assert.AreEqual(appearance, !sheet.TerrainAppearance.IsEmpty);
+        // The policy of the renderer is not asked for the sheet, whether it follows or lies beside the near terrain.
+        var near = D3D12Renderer.PackVolumeTerrain([natural.Mesh], frame, long.MaxValue, long.MaxValue, Near, out _, appearance)!;
+        Assert.IsTrue(D3D12Renderer.TryAppendDistantTerrain(near, wooded.Mesh, frame, long.MaxValue, long.MaxValue,
+            static (_, _, _) => null, out var appended));
+        AssertSame(after, appended!);
+    }
+
+    [TestMethod]
+    public void AnEditReusesTheSheetOnlyWithTheSameColors()
+    {
+        var (field, window, frame) = Source();
+        var natural = PlanetDistantTerrain.Build(field, window, 200);
+        var green = natural.WithSurface(static (in PlanetDistantPlace _) => new(0xff00ff00, 0)).Mesh;
+        var same = natural.WithSurface(static (in PlanetDistantPlace _) => new(0xff00ff00, 0)).Mesh;
+        var snow = natural.WithSurface(static (in PlanetDistantPlace _) => new(0xffffffff, 0)).Mesh;
+        var first = Pack(green, null);
+        Assert.AreNotEqual(0, Pack(same, first).SharedTriangles);
+        foreach (var other in new[] { snow, natural.Mesh })
+        {
+            var pack = Pack(other, first);
+            Assert.AreEqual(0, pack.SharedTriangles);
+            Assert.IsFalse(pack.Slices[^1].Mesh.Colors.SequenceEqual(first.Slices[^1].Mesh.Colors));
+        }
+
+        D3D12Renderer.VolumeTerrainPack Pack(PlanetVolumeMesh sheet, D3D12Renderer.VolumeTerrainPack? previous) =>
+            D3D12Renderer.PackVolumeTerrainReusing([natural.Mesh], sheet, frame, long.MaxValue, long.MaxValue, null, out _, out _, false, previous)!;
+    }
+
     private static RenderMeshRegion Near(PlanetVolumeMesh mesh, PlanetLocalFrame frame, bool appearance)
     {
         var near = D3D12Renderer.PackVolumeTerrain([mesh], frame, long.MaxValue, long.MaxValue, null, out _, appearance);
