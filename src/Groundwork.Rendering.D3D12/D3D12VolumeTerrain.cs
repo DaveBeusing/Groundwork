@@ -29,6 +29,11 @@ public readonly record struct VolumeCamera(VolumeViewIdentity View, PlanetVector
     /// a prop gets the same light. Props with a material always follow the sun.</summary>
     public bool PropSunlight { get; init; }
 
+    /// <summary>Optional share of the light that the ground gives back, as linear RGB from 0 to 1. Untextured props then get light
+    /// from the sky above and the ground below. Needs <see cref="PropSunlight"/>. The opacity of the vertex color of an opaque
+    /// prop marks leaves: 255 is wood or stone, 0 a leaf that lets sunlight through.</summary>
+    public Vector3? PropGroundReflectance { get; init; }
+
     /// <summary>Adds the props that cast shadows to the terrain shadow maps. Needs <see cref="TerrainShadows"/>.</summary>
     public bool PropShadows { get; init; }
 
@@ -592,6 +597,7 @@ public sealed partial class D3D12Renderer
                 camera.View.Frame.Origin.Y, camera.View.Frame.Origin.Z) : null,
             PropShadows = shadows && camera.PropShadows,
             PropSunlight = camera.PropSunlight,
+            PropGroundReflectance = camera.PropGroundReflectance,
             TerrainGrainOffset = camera is { TerrainGrain: true, Sunlight: not null, TerrainMaterial: null }
                 ? GrainOffset(camera.View.Frame.Origin) : null,
             TerrainRock = camera.TerrainRock,
