@@ -27,10 +27,11 @@ internal sealed class PlanetSolidShapes
         private readonly double _originX, _originY, _originZ;
         internal readonly float Ax, Ay, Az, Bx, By, Bz, Cx, Cy, Cz, StepX, StepY, StepZ, First, Second, Third, Axis, Slant;
 
-        internal Solid(PlanetShape shape)
+        /// <param name="later">Widest join of the solids around this one that apply after it.</param>
+        internal Solid(PlanetShape shape, double later)
         {
             var (a, b, c) = (shape.A, shape.B, shape.C);
-            (Kind, Adds, Around, Blend, End, Joint) = (shape.Kind, shape.Adds, shape.Radius, shape.Blend, shape.FadeEnd, new(shape));
+            (Kind, Adds, Around, Blend, End, Joint) = (shape.Kind, shape.Adds, shape.Radius, shape.Blend, Math.Max(shape.FadeEnd, later + PlanetShape.FadeCells), new(shape, later));
             (X, Y, Z) = (shape.Center.X, shape.Center.Y, shape.Center.Z);
             (_originX, _originY, _originZ) = (Math.Floor(a.X), Math.Floor(a.Y), Math.Floor(a.Z));
             (Ax, Ay, Az) = ((float)(a.X - _originX), (float)(a.Y - _originY), (float)(a.Z - _originZ));
@@ -169,14 +170,15 @@ internal sealed class PlanetSolidShapes
         _solids = new Solid[shapes.Length];
         var places = new (double, double, double, double)[shapes.Length];
         var directions = new (double, double, double, double)[shapes.Length];
+        var later = WidestLater(shapes);
         (Lowest, Highest) = (double.MaxValue, double.MinValue);
         for (var index = 0; index < shapes.Length; index++)
         {
             var shape = shapes[index];
             var center = shape.Center;
             var around = shape.Radius;
-            var reach = around + shape.FadeEnd;
-            _solids[index] = new(shape);
+            _solids[index] = new(shape, later[index]);
+            var reach = around + _solids[index].End;
             var length = Math.Sqrt(center.X * center.X + center.Y * center.Y + center.Z * center.Z);
             if (length - reach < radiusCells * .5 || length + reach > radiusCells * 1.5)
                 throw new ArgumentException($"Shape {shape.Id} is too far from the surface of the planet.");
@@ -194,6 +196,20 @@ internal sealed class PlanetSolidShapes
         // A smooth join moves the surface by up to a quarter of its width, each on top of the ones before.
         AddedJoin = _places.MostTogether(index => _solids[index].Adds ? _solids[index].Blend * .25 : 0) + 1;
         RemovedJoin = _places.MostTogether(index => _solids[index].Adds ? 0 : _solids[index].Blend * .25) + 1;
+    }
+
+    private static double[] WidestLater(PlanetShape[] shapes)
+    {
+        var widest = new double[shapes.Length];
+        // A narrow join needs no more than every solid has.
+        if (shapes.Max(static shape => shape.Blend) <= PlanetShape.EdgeCells)
+            return widest;
+        var index = new PlanetShapeIndex([.. shapes.Select(static shape => (shape.Center.X, shape.Center.Y, shape.Center.Z, shape.Radius))]);
+        for (var first = 0; first < shapes.Length; first++)
+            foreach (var other in index.Near(first, 2 * PlanetShape.MaximumBlendCells))
+                if (other > first)
+                    widest[first] = Math.Max(widest[first], shapes[other].Blend);
+        return widest;
     }
 
     internal static PlanetSolidShapes? Create(IEnumerable<PlanetShape> shapes, double radiusCells)
@@ -223,23 +239,21 @@ internal sealed class PlanetSolidShapes
     private const double Whole = 6755399441055744;
     private const long WholeBits = 0x4338_0000_0000_0000;
 
-    // This deep inside of ground or a solid the exact density decides nothing. Ground there stays as it is, and a solid has
-    // this density.
-    private const float Deep = 4;
-
-    // A join lowers a value by at most a quarter of its width. Where ground and solid are both farther away than this, there is
-    // air before and after, so the ground stays as it is.
-    private static double Open(double blend) => blend * .25 + PlanetShape.EdgeCells;
-
     /// <summary>The smooth minimum of ground and solid. Removing ground is adding air.</summary>
-    private readonly struct Joint(PlanetShape shape)
+    private readonly struct Joint(PlanetShape shape, double later)
     {
+        // This deep inside of ground or a solid the exact density decides nothing, also not for the joins that follow. Ground there
+        // stays as it is, and a solid has this density.
+        internal readonly float Deep = (float)Math.Max(4, later);
+        // A join lowers a value by at most a quarter of its width. Where ground and solid are both farther away than this, there is
+        // air before and after, so the ground stays as it is.
+        internal readonly float Open = (float)Math.Max(shape.Blend * .25 + PlanetShape.EdgeCells, later);
+
         private const float WholeFloat = 12582912;
         private const int WholeFloatBits = 0x4B40_0000;
         private readonly float _sign = (shape.Adds ? 1 : -1) / (float)Units, _units = (shape.Adds ? 1 : -1) * (float)Units,
-            _end = (float)shape.FadeEnd, _blend = (float)shape.Blend, _width = shape.Blend > 0 ? (float)(1 / (4 * shape.Blend)) : 0,
-            _outer = 1 / (float)PlanetShape.FadeCells,
-            _open = (float)Open(shape.Blend);
+            _end = (float)Math.Max(shape.FadeEnd, later + PlanetShape.FadeCells), _blend = (float)shape.Blend, _width = shape.Blend > 0 ? (float)(1 / (4 * shape.Blend)) : 0,
+            _outer = 1 / (float)PlanetShape.FadeCells;
 
         /// <summary>The density of eight vertices in cells. It is exact wherever a solid can change it.</summary>
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -256,7 +270,7 @@ internal sealed class PlanetSolidShapes
         {
             var joins = Vector256.LessThan(Vector256.Create(-Deep), ground);
             if (!near)
-                joins &= Vector256.LessThan(ground, Vector256.Create(_open));
+                joins &= Vector256.LessThan(ground, Vector256.Create(Open));
             return joins == Vector256<float>.Zero;
         }
 
@@ -268,7 +282,7 @@ internal sealed class PlanetSolidShapes
             distance = Vector256.MaxNative(distance, deep);
             var apart = distance - ground;
             var joins = Vector256.LessThan(distance, end) & Vector256.LessThan(apart, blend) & Vector256.LessThan(deep, ground) &
-                Vector256.LessThan(Vector256.MinNative(distance, ground), Vector256.Create(_open));
+                Vector256.LessThan(Vector256.MinNative(distance, ground), Vector256.Create(Open));
             // The smaller of both values, less where they are closer than the width.
             var rest = Vector256.MaxNative(blend - Vector256.Abs(apart), Vector256<float>.Zero);
             var joined = Vector256.MinNative(ground, distance) - rest * rest * _width;
@@ -323,7 +337,7 @@ internal sealed class PlanetSolidShapes
             ref readonly var solid = ref _solids[index];
             ref var entry = ref nearby[count];
             entry.Index = index;
-            var (end, open) = (Vector256.Create((float)(solid.End + around)), Vector256.Create((float)(Open(solid.Blend) + around)));
+            var (end, open) = (Vector256.Create((float)(solid.End + around)), Vector256.Create((float)(solid.Joint.Open + around)));
             var x = Vector256.Create(solid.AlongX(brick.X + Block * .5)) + Vector256.Create(0f, Block, 2 * Block, 3 * Block, 0, 0, 0, 0);
             var any = 0;
             for (var line = 0; line < Lines * Lines; line++)
@@ -430,14 +444,15 @@ internal sealed class PlanetSolidShapes
         {
             ref readonly var solid = ref _solids[index];
             var distance = solid.Distance(x, y, z);
-            double near = Math.Max(distance - around - Slack, -Deep), far = Math.Max(distance + around + Slack, -Deep);
+            var deep = solid.Joint.Deep;
+            double near = Math.Max(distance - around - Slack, -deep), far = Math.Max(distance + around + Slack, -deep);
             if (near >= solid.End)
                 continue;
             var (least, most) = solid.Adds ? (low, high) : (-high, -low);
             // The join grows with both values. Where it fades, it lies between the ground and the whole join.
             var joined = (long)Math.Floor(SmoothMinimum(least / Units, near, solid.Blend) * Units) - 1;
-            if (far <= Math.Min(solid.End - PlanetShape.FadeCells, Open(solid.Blend)))
-                most = Math.Min(most, Math.Max((long)(-Deep * Units), (long)Math.Ceiling(SmoothMinimum(most / Units, far, solid.Blend) * Units) + 1));
+            if (far <= Math.Min(solid.End - PlanetShape.FadeCells, solid.Joint.Open))
+                most = Math.Min(most, Math.Max((long)(-deep * Units), (long)Math.Ceiling(SmoothMinimum(most / Units, far, solid.Blend) * Units) + 1));
             least = Math.Min(least, joined);
             (low, high) = solid.Adds ? (least, most) : (-most, -least);
         }

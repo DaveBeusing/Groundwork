@@ -136,7 +136,8 @@ public sealed class PlanetShape
     public PlanetVector Center => Kind is PlanetShapeKind.Sphere or PlanetShapeKind.Box or PlanetShapeKind.Ring ? A :
         new((A.X + B.X) * .5, (A.Y + B.Y) * .5, (A.Z + B.Z) * .5);
 
-    /// <summary>No vertex farther from <see cref="Center"/> changes. For craters and level ground it is measured along the sea level,
+    /// <summary>No vertex farther from <see cref="Center"/> changes, except beside a solid with a wider join, where this
+    /// one goes on up to that width. For craters and level ground it is measured along the sea level,
     /// with both places on it.</summary>
     public double ReachCells => Radius + (Kind switch
     {

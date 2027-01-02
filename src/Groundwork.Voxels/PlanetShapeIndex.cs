@@ -29,24 +29,27 @@ internal sealed class PlanetShapeIndex
         foreach (var (cell, list) in cells)
             _cells[cell] = [.. list];
         // Every query then finds at most this many.
-        var near = new HashSet<int>();
         for (var index = 0; index < _spheres.Length; index++)
-        {
-            near.Clear();
-            var (x, y, z, radius) = _spheres[index];
-            var reach = radius + WidestQuery;
-            for (var k = Cell(z - reach); k <= Cell(z + reach); k++)
-            for (var j = Cell(y - reach); j <= Cell(y + reach); j++)
-            for (var i = Cell(x - reach); i <= Cell(x + reach); i++)
-                foreach (var other in _cells.GetValueOrDefault((i, j, k)) ?? [])
-                {
-                    var (ox, oy, oz, size) = _spheres[other];
-                    if (Math.Sqrt((ox - x) * (ox - x) + (oy - y) * (oy - y) + (oz - z) * (oz - z)) <= reach + size)
-                        near.Add(other);
-                }
-            if (near.Count > PlanetShapeRecipe.MaximumNearbyShapes)
-                throw new ArgumentException($"More than {PlanetShapeRecipe.MaximumNearbyShapes} shapes lie close together around {x:F0}, {y:F0}, {z:F0}.");
-        }
+            if (Near(index, WidestQuery).Count > PlanetShapeRecipe.MaximumNearbyShapes)
+                throw new ArgumentException($"More than {PlanetShapeRecipe.MaximumNearbyShapes} shapes lie close together around {_spheres[index].X:F0}, {_spheres[index].Y:F0}, {_spheres[index].Z:F0}.");
+    }
+
+    /// <summary>A sphere and all others whose surface is at most this far from its own.</summary>
+    internal HashSet<int> Near(int index, double distance)
+    {
+        var near = new HashSet<int>();
+        var (x, y, z, radius) = _spheres[index];
+        var reach = radius + distance;
+        for (var k = Cell(z - reach); k <= Cell(z + reach); k++)
+        for (var j = Cell(y - reach); j <= Cell(y + reach); j++)
+        for (var i = Cell(x - reach); i <= Cell(x + reach); i++)
+            foreach (var other in _cells.GetValueOrDefault((i, j, k)) ?? [])
+            {
+                var (ox, oy, oz, size) = _spheres[other];
+                if (Math.Sqrt((ox - x) * (ox - x) + (oy - y) * (oy - y) + (oz - z) * (oz - z)) <= reach + size)
+                    near.Add(other);
+            }
+        return near;
     }
 
     /// <summary>The largest sum of a value over a sphere and all that touch it. No point is inside of more.</summary>

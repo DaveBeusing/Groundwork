@@ -133,7 +133,10 @@ public sealed class PlanetShapeTests
             PlanetVector at = new(vertex.X, vertex.Y, vertex.Z), center = shape.Center;
             if (shape.IsGround)
                 (at, center) = (Sea(at), Middle(Sea(shape.A), Sea(shape.B)));
-            return Distance(at, center) <= shape.ReachCells;
+            // A solid goes on as far as the widest join beside it.
+            var wider = shape.IsGround ? 0 : shapes.Where(other => !other.IsGround && Distance(other.Center, shape.Center) < 200)
+                .Max(static other => other.Blend) - shape.Blend;
+            return Distance(at, center) <= shape.ReachCells + wider;
         }
 
         static PlanetVector Sea(PlanetVector at) => Unit(at) is var up ? new(up.X * Radius, up.Y * Radius, up.Z * Radius) : default;
@@ -398,6 +401,39 @@ public sealed class PlanetShapeTests
             (long)field.SampleDistantElevation(vertex) + field.GetLocalDensityInterval(vertex, vertex).Minimum;
     }
 
+    /// <summary>Shortcuts deep in rock and far out in the air must not move a surface, whatever overlaps with whatever join.</summary>
+    [TestMethod]
+    public void OverlappingSolidsHaveTheSurfaceOfExactJoins()
+    {
+        var random = new Random(4);
+        long compared = 0;
+        for (var round = 0; round < 60; round++)
+        {
+            var place = new Place(PlanetLandscapeTests.Direction(random));
+            var solids = Enumerable.Range(0, 2 + random.Next(4)).Select(_ => (Adds: random.Next(2) == 0, Radius: 4 + random.NextDouble() * 30,
+                Blend: random.Next(3) * 16 * random.NextDouble(),
+                At: place.At(random.Next(-25, 25), random.Next(-25, 25), random.Next(-25, 40)))).ToArray();
+            var field = Field(solids.Select((solid, id) => PlanetShape.Sphere((uint)id, solid.Adds, solid.At, solid.Radius, solid.Blend)));
+            for (var sample = 0; sample < 4000; sample++)
+            {
+                var vertex = place.Vertex(random.Next(-60, 61), random.Next(-60, 61), random.Next(-60, 76));
+                var exact = Natural.SampleDensity(vertex) / 256d;
+                foreach (var (adds, radius, blend, at) in solids)
+                {
+                    var (ground, distance) = (adds ? exact : -exact, Distance(new(vertex.X, vertex.Y, vertex.Z), at) - radius);
+                    var rest = Math.Max(0, blend - Math.Abs(ground - distance));
+                    var joined = Math.Min(ground, distance) - (rest > 0 ? rest * rest / (4 * blend) : 0);
+                    exact = adds ? joined : -joined;
+                }
+                if (Math.Abs(exact) < .1)
+                    continue;
+                compared++;
+                Assert.AreEqual(exact < 0, field.SampleDensity(vertex) < 0, $"Round {round}, {vertex}: {exact}, {string.Join("; ", solids)}");
+            }
+        }
+        Assert.IsGreaterThan(200_000, compared);
+    }
+
     /// <summary>A coarse cell is 3.47 cells from corner to corner. Its surface is right only if both ends of an edge are.</summary>
     [TestMethod]
     [DataRow(0d)]
@@ -493,6 +529,6 @@ public sealed class PlanetShapeTests
         using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
         foreach (var place in places)
             hash.AppendData(Convert.FromHexString(PlanetLandscapeTests.Hash(field, place.Vertex(0, 0, 0).Locate().Brick)));
-        Assert.AreEqual("8ff21488ea90110719ab1520c2f78af8f3b62647341159b222d464862ef09511", Convert.ToHexStringLower(hash.GetHashAndReset()));
+        Assert.AreEqual("99912906ee703d424aa849584b1f02174c55dfcae38232fc7a9a0338720cb8b1", Convert.ToHexStringLower(hash.GetHashAndReset()));
     }
 }
