@@ -58,7 +58,11 @@ public readonly record struct RenderScene(
     /// <summary>Adds beds, cracks and veins to the grain.</summary>
     internal bool TerrainRock { get; init; }
 
-    /// <summary>Adds ribs, ledges and broken faces to steep ground with grain. Holds the whole canonical position of the local
+    /// <summary>Reads the opacity of the vertex colors as kinds of ground and shows their textures instead of the grain.
+    /// Needs <see cref="TerrainGrainOffset"/> and a device with ground textures.</summary>
+    internal bool GroundTextures { get; init; }
+
+    /// <summary>Adds ribs, ledges and broken faces to steep ground with grain or textures. Holds the whole canonical position of the local
     /// origin and the radius of the ground in metres.</summary>
     internal Vector4? TerrainCliffs { get; init; }
 
@@ -80,6 +84,9 @@ public readonly record struct RenderScene(
 
     /// <summary>Optional darkening of corners, gaps and contact lines. Only the scene color output draws it.</summary>
     public RenderAmbientOcclusion? AmbientOcclusion { get; init; }
+
+    /// <summary>Optional clouds of smoke. Only the scene color output draws them.</summary>
+    public RenderSmokes? Smokes { get; init; }
 
     /// <summary>Optional shade of the cloud layers of the sky on terrain and props.</summary>
     public RenderCloudShadows? CloudShadows { get; init; }
