@@ -7,7 +7,7 @@ namespace Groundwork.Rendering.D3D12.Tests;
 internal static class ScatteredGroundReference
 {
     private const int Pieces = 2;
-    private const double Seam = .25, Relief = .25;
+    private const double Seam = .15, Relief = .2;
 
     /// <summary>Slope along both texture axes, lightness and height. The place counts repeats.</summary>
     internal static Vector4 Scattered(CookedTexture texture, uint kind, uint axis, double u, double v, int repeats)

@@ -10,8 +10,8 @@ static const float GroundSeam = 0.2;
 // Scattered textures show pieces on a grid of triangles with this many corners along one repeat.
 static const float GroundPieces = 2;
 // Difference of two weights at which their pieces change over, and how much the height of the texture moves that line.
-static const float GroundPieceSeam = 0.25;
-static const float GroundPieceRelief = 0.25;
+static const float GroundPieceSeam = 0.15;
+static const float GroundPieceRelief = 0.2;
 
 // Red and green hold the slope, blue the lightness, alpha the height.
 Texture2DArray<float4> GroundLayers : register(t1, space2);
@@ -71,35 +71,41 @@ float4 GroundPiece(uint kind, uint axis, float2 uv, float2 dx, float2 dy, float2
     return float4(mul(value.xy, rotation), value.z, texel.a);
 }
 
-// Two pieces at most. The line between them follows the height of the texture, so stones stay whole.
-float4 ScatterGround(uint kind, uint axis, float2 uv, float2 dx, float2 dy, float repeats)
+// The corners of the two strongest pieces. Returns the lead of the first one, from zero to one.
+// Arrays with an index from the pixel would be slow, so this only selects.
+float FindGroundPieces(float2 uv, out float2 first, out float2 second)
 {
-    float count = GroundPieces * repeats;
     float2 place = GroundPieces * uv;
     place.x -= 0.5 * place.y;
     float2 corner = floor(place);
     float2 inside = place - corner;
     float upper = inside.x + inside.y < 1 ? 0 : 1;
+    // Weights of this or the opposite corner, of the next one across and of the next one down.
     float3 weights = upper > 0 ? float3(inside.x + inside.y - 1, 1 - inside.y, 1 - inside.x) : float3(1 - inside.x - inside.y, inside.xy);
-    float2 corners[3] = { corner + upper, corner + float2(1, 0), corner + float2(0, 1) };
-    uint least = weights.x <= weights.y && weights.x <= weights.z ? 0 : weights.y <= weights.z ? 1 : 2;
-    uint first = least == 0 ? 1 : 0;
-    uint second = least == 2 ? 1 : 2;
+    float low = min(weights.x, min(weights.y, weights.z));
+    float high = max(weights.x, max(weights.y, weights.z));
+    float2 least = weights.x == low ? upper.xx : weights.y <= weights.z ? float2(1, 0) : float2(0, 1);
+    float2 most = weights.x > max(weights.y, weights.z) ? upper.xx : weights.y >= weights.z ? float2(1, 0) : float2(0, 1);
+    first = corner + most;
+    second = corner + 1 + upper - most - least;
     // The third corner leaves both others, so its piece never appears at once.
-    float2 near = float2(weights[first], weights[second]) - weights[least];
-    float lead = (near.x - near.y) / max(near.x + near.y, 1e-6);
+    return (2 * high + low - 1) / max(1 - 3 * low, 1e-6);
+}
 
-    const float reach = GroundPieceSeam + GroundPieceRelief;
-    float4 one = 0, other = 0;
-    [branch] if (lead > -reach)
-        one = GroundPiece(kind, axis, uv, dx, dy, corners[first], count);
-    [branch] if (lead < reach)
-        other = GroundPiece(kind, axis, uv, dx, dy, corners[second], count);
-    [branch] if (abs(lead) >= reach)
-        return one + other;
-    float share = 0.5 + 0.5 * clamp((lead + (one.w - other.w) * GroundPieceRelief) / GroundPieceSeam, -1, 1);
-    // The mean is zero, so the length of both shares keeps the contrast. A plain mix would turn flat.
-    return float4(lerp(other.xyz, one.xyz, share) / sqrt(share * share + (1 - share) * (1 - share)), lerp(other.w, one.w, share));
+// Two pieces at most. The line between them follows the height of the texture, so stones stay whole.
+float4 ScatterGround(uint kind, uint axis, float2 uv, float2 dx, float2 dy, float repeats)
+{
+    float2 first, second;
+    float lead = FindGroundPieces(uv, first, second);
+    float4 one = GroundPiece(kind, axis, uv, dx, dy, first, GroundPieces * repeats);
+    [branch] if (lead < GroundPieceSeam + GroundPieceRelief)
+    {
+        float4 other = GroundPiece(kind, axis, uv, dx, dy, second, GroundPieces * repeats);
+        float share = 0.5 + 0.5 * clamp((lead + (one.w - other.w) * GroundPieceRelief) / GroundPieceSeam, -1, 1);
+        // The mean is zero, so the length of both shares keeps the contrast. A plain mix would turn flat.
+        one = float4(lerp(other.xyz, one.xyz, share) / sqrt(share * share + (1 - share) * (1 - share)), lerp(other.w, one.w, share));
+    }
+    return one;
 }
 
 // One texture, seen along one axis. Adds its slope along the terrain axes, its lightness and its height.
@@ -112,14 +118,13 @@ void AddGroundPlane(uint kind, uint axis, float weight, float3 position, float3 
         float2 dx = axis == 0 ? across.yz : axis == 1 ? across.zx : across.xy;
         float2 dy = axis == 0 ? down.yz : axis == 1 ? down.zx : down.xy;
         float4 value = 0;
+        [branch] if (scattered > 0)
+            value = ScatterGround(kind, axis, uv, dx, dy, repeats);
         [branch] if (scattered < 1)
         {
-            value = GroundLayers.SampleGrad(GroundSampler, float3(uv, kind), dx, dy);
-            value.xyz = GroundSigned(value.rgb) - GroundMean[kind].xyz;
-        }
-        [branch] if (scattered > 0)
-        {
-            value = lerp(value, ScatterGround(kind, axis, uv, dx, dy, repeats), scattered);
+            float4 plain = GroundLayers.SampleGrad(GroundSampler, float3(uv, kind), dx, dy);
+            plain.xyz = GroundSigned(plain.rgb) - GroundMean[kind].xyz;
+            value = lerp(plain, value, scattered);
             value.xyz /= sqrt(scattered * scattered + (1 - scattered) * (1 - scattered)); // As between two pieces.
         }
         float3 slope = axis == 0 ? float3(0, value.xy) : axis == 1 ? float3(value.y, 0, value.x) : float3(value.xy, 0);
@@ -202,12 +207,15 @@ void ApplyGround(float3 local, float3 offset, float3 low, float3 high, bool rock
     best.xy -= max(best.z, 0);
     float share = best.y > 0 ? best.y / (best.x + best.y) : 0;
 
-    // At most two projections. The weight of the second one ends before it changes places with the third.
+    // At most two projections. The weight of the second one ends before it changes places with the third, and up to
+    // 30 degrees from an axis there is only one.
     float3 axes = normal * normal;
     axes *= axes;
     axes -= min(axes.x, min(axes.y, axes.z));
     float sum = axes.x + axes.y + axes.z;
     axes = sum > 1e-6 ? axes / sum : float3(1, 0, 0);
+    axes = max(axes - 0.1, 0);
+    axes /= axes.x + axes.y + axes.z;
 
     float3 slope, tone;
     float height;
