@@ -15,21 +15,21 @@ internal sealed unsafe partial class GpuDevice
     private ID3D12Resource* _lamps;
     private byte* _lampsMapped;
     private bool _lampsUnavailable;
+    // The scene that the grid holds. It keeps the choice of the shadows, so the frame sorts it once, before its first pass.
+    private RenderScene _lampScene;
 
-    /// <summary>Fills the view of one block. Without lamps it reads as zero, and the shader leaves the light alone.</summary>
+    /// <summary>Fills the views of one block, of the lamps and of their shadows. Without lamps it reads as zero, and the shader leaves the light alone.</summary>
     private void WriteLampDescriptor(in RenderScene scene, D3D12_CPU_DESCRIPTOR_HANDLE destination)
     {
         var shines = !scene.Lamps.IsDefaultOrEmpty && PrepareLamps();
         var slot = _nextFrame * (int)SnowGroundSceneSlots + (int)_snowGroundSlot;
         if (shines)
         {
-            // The depth has the size of the image, so this is the projection of the terrain.
-            var view = scene.View;
-            var projection = Matrix4x4.CreatePerspectiveFieldOfView(scene.VerticalFieldOfView,
-                (float)_depthWidth / _depthHeight, scene.NearPlane, scene.FarPlane);
-            var eye = -Vector3.TransformNormal(view.Translation, Matrix4x4.Transpose(view));
-            _lampGrid!.Build(scene.Lamps.AsSpan(), view * projection, eye, _depthWidth, _depthHeight);
-            _lampGrid.Bytes.CopyTo(new(_lampsMapped + slot * LampStride, LampStride));
+            // Another scene in the same frame has no maps of its own.
+            if (_lampScene.Lamps != scene.Lamps || _lampScene.View != scene.View || _lampScene.VerticalFieldOfView != scene.VerticalFieldOfView ||
+                _lampScene.NearPlane != scene.NearPlane || _lampScene.FarPlane != scene.FarPlane)
+                BuildLamps(scene, shadows: false);
+            _lampGrid!.Bytes.CopyTo(new(_lampsMapped + slot * LampStride, LampStride));
             ObserveUse(_lamps);
         }
         _resourceDiagnostics?.SetLamps(shines ? _lampGrid!.Count : 0, shines ? _lampGrid!.Dropped : 0);
@@ -42,6 +42,19 @@ internal sealed unsafe partial class GpuDevice
         description.Buffer.NumElements = RenderLampGrid.ByteLength / sizeof(uint);
         description.Buffer.Flags = D3D12_BUFFER_SRV_FLAGS.D3D12_BUFFER_SRV_FLAG_RAW;
         _device->CreateShaderResourceView(shines ? _lamps : null, &description, destination);
+        destination.ptr += _device->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE.D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
+        WriteLampShadowDescriptor(shines && _lampGrid!.HasShadows, destination);
+    }
+
+    private void BuildLamps(in RenderScene scene, bool shadows)
+    {
+        // The depth has the size of the image, so this is the projection of the terrain.
+        var view = scene.View;
+        var projection = Matrix4x4.CreatePerspectiveFieldOfView(scene.VerticalFieldOfView,
+            (float)_depthWidth / _depthHeight, scene.NearPlane, scene.FarPlane);
+        var eye = -Vector3.TransformNormal(view.Translation, Matrix4x4.Transpose(view));
+        _lampGrid!.Build(scene.Lamps.AsSpan(), view * projection, eye, _depthWidth, _depthHeight, shadows);
+        _lampScene = scene;
     }
 
     private bool PrepareLamps()
@@ -76,5 +89,6 @@ internal sealed unsafe partial class GpuDevice
         _lamps = null;
         _lampsMapped = null;
         _lampGrid = null;
+        _lampScene = default;
     }
 }

@@ -38,6 +38,8 @@ internal readonly record struct SkyGpuTiming(double FrameMicroseconds, double Sk
     internal double TemporalMicroseconds { get; init; }
     /// <summary>The output pass with the exposure and glow before it.</summary>
     internal double ImageMicroseconds { get; init; }
+    /// <summary>All shadow maps of lamps that this frame draws again.</summary>
+    internal double LampShadowMicroseconds { get; init; }
 }
 
 internal sealed unsafe partial class GpuDevice
@@ -135,6 +137,7 @@ internal sealed unsafe partial class GpuDevice
         internal uint TemporalEnd;
         internal uint ImageStart;
         internal uint ImageEnd;
+        internal uint LampShadowStart;
         internal uint InterfaceStart;
         internal uint InterfaceEnd;
         internal uint LightningStart;
@@ -166,7 +169,7 @@ internal sealed unsafe partial class GpuDevice
             MeasuresPassEdges = measurePassEdges;
             MeasuresComputeEdges = measureComputeEdges;
 
-            var queryCount = measureSky ? ShadowQueryCount + 32 : measureShadows ? ShadowQueryCount : TerrainQueryCount;
+            var queryCount = measureSky ? ShadowQueryCount + 34 : measureShadows ? ShadowQueryCount : TerrainQueryCount;
             if (measurePassEdges)
                 queryCount += 2;
             if (measureComputeEdges)
@@ -307,6 +310,7 @@ internal sealed unsafe partial class GpuDevice
                     OcclusionMicroseconds = (layout.OcclusionStart == 0 ? 0 : Microseconds(ticks, layout.OcclusionStart, layout.OcclusionEnd)) +
                         (layout.OcclusionReplayStart == 0 ? 0 : Microseconds(ticks, layout.OcclusionReplayStart, layout.OcclusionReplayEnd)),
                     TemporalMicroseconds = layout.TemporalStart == 0 ? 0 : Microseconds(ticks, layout.TemporalStart, layout.TemporalEnd),
+                    LampShadowMicroseconds = OptionalPassMicroseconds(ticks, layout.LampShadowStart),
                     CloudPasses = layout.CloudNoiseEnd == 0 ? default : new(
                         Microseconds(ticks, layout.SkyStart, layout.CloudNoiseEnd),
                         layout.CloudTraceEnd == 0 ? 0 : Microseconds(ticks, layout.CloudNoiseEnd, layout.CloudTraceEnd),

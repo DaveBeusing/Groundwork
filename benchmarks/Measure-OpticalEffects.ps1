@@ -99,6 +99,7 @@ try {
             temporalUs = Get-Median @($_.Group.MedianTemporalMicroseconds)
             cloudShadowUs = Get-Median @($_.Group.MedianCloudShadowMicroseconds)
             imageUs = Get-Median @($_.Group.MedianImageMicroseconds)
+            lampShadowUs = Get-Median @($_.Group.MedianLampShadowMicroseconds)
         }
     })
     [ordered]@{ schema = 1; stableClock = [bool] $StableClock; adapter = $adapterKey | ConvertFrom-Json; timings = $summary } | ConvertTo-Json -Depth 6 |

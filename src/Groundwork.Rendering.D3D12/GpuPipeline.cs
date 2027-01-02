@@ -378,7 +378,7 @@ internal sealed unsafe partial class GpuDevice
 
         static D3D12_DESCRIPTOR_RANGE LampRange(uint tableStart) => new()
         {
-            RangeType = D3D12_DESCRIPTOR_RANGE_TYPE.D3D12_DESCRIPTOR_RANGE_TYPE_SRV, NumDescriptors = 1,
+            RangeType = D3D12_DESCRIPTOR_RANGE_TYPE.D3D12_DESCRIPTOR_RANGE_TYPE_SRV, NumDescriptors = 2,
             BaseShaderRegister = 2, RegisterSpace = 2, OffsetInDescriptorsFromTableStart = LampGroundDescriptor - tableStart,
         };
     }
@@ -821,6 +821,14 @@ internal sealed unsafe partial class GpuDevice
                 RecordShadowCascade(commands, shadows, near ? 0U : 1U);
                 EndShadowCpuScope(shadowCpu);
                 shadowTiming?.Stamp(commands, ref timingLayout);
+            }
+            else if (pass == GpuPassPlan.LampShadows)
+            {
+                if (shadowTiming is { MeasuresSky: true })
+                    timingLayout.LampShadowStart = shadowTiming.Stamp(commands, ref timingLayout);
+                RecordLampShadows(commands, frame.Scene!.Value);
+                if (shadowTiming is { MeasuresSky: true })
+                    shadowTiming.Stamp(commands, ref timingLayout);
             }
             else if (pass == GpuPassPlan.Sky)
             {

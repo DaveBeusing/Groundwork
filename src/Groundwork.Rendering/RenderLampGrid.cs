@@ -15,9 +15,13 @@ internal sealed class RenderLampGrid
 {
     internal const int MaximumLamps = 256, MaximumInputs = 1024;
     internal const int Columns = 16, Rows = 9, Slices = 24;
-    internal const int ByteLength = MaskOffset + (Columns + Rows + Slices) * MaskBytes + MaximumLamps * 48;
+    internal const int ByteLength = ShadowOffset + 48;
     private const int MaskOffset = 32, MaskBytes = MaximumLamps / 8, MaskWords = MaskBytes / 4;
     private const int LampOffset = MaskOffset + (Columns + Rows + Slices) * MaskBytes;
+    // The number of the lamp in each row of the atlas, then both terms of their depth.
+    private const int ShadowOffset = LampOffset + MaximumLamps * 48;
+    // A lamp keeps its shadow until another one is this much stronger, so that the shadow does not jump between equal lamps.
+    private const float KeepShadow = 1.5f;
     // The first slice ends here, and the last one starts at the second depth and never ends.
     private const float FirstMeters = 0.5f, LastMeters = 200;
     // Cells are taken a little too large, for rounding in the shader and images that are shifted by a part of a pixel.
@@ -41,6 +45,9 @@ internal sealed class RenderLampGrid
         internal float ConeShift;
     }
 
+    // A slot that is not active remembers its last lamp, whose map is still in the atlas.
+    private record struct Slot(RenderLampShadow Shadow, uint Id, bool Active);
+
     private readonly record struct Choice(float Score, int Index, uint Cells) : IComparable<Choice>
     {
         // The strongest first. Equal ones keep the order of the host.
@@ -49,6 +56,7 @@ internal sealed class RenderLampGrid
 
     private readonly byte[] _bytes = new byte[ByteLength];
     private readonly Choice[] _choices = new Choice[MaximumInputs];
+    private readonly Slot[] _slots = new Slot[RenderLampShadow.Lamps];
 
     /// <summary>Lamps that the image can show.</summary>
     internal int Count { get; private set; }
@@ -57,12 +65,19 @@ internal sealed class RenderLampGrid
     internal int Dropped { get; private set; }
 
     internal ReadOnlySpan<byte> Bytes => _bytes;
-    private Span<Packed> Lamps => MemoryMarshal.Cast<byte, Packed>(_bytes.AsSpan(LampOffset));
+
+    /// <summary>Whether <see cref="Bytes"/> names a lamp with a shadow.</summary>
+    internal bool HasShadows { get; private set; }
+
+    /// <summary>The lamp whose shadow belongs into a row of the atlas, or null for a row that this image does not need.</summary>
+    internal RenderLampShadow? Shadow(int row) => _slots[row] is { Active: true } slot ? slot.Shadow : null;
+    private Span<Packed> Lamps => MemoryMarshal.Cast<byte, Packed>(_bytes.AsSpan(LampOffset, MaximumLamps * 48));
     private Span<uint> Masks => MemoryMarshal.Cast<byte, uint>(_bytes.AsSpan(MaskOffset, LampOffset - MaskOffset));
 
     /// <param name="viewProjection">From local metres to clip space for row vectors. Its W is the depth in metres.</param>
     /// <param name="eye">Place of the camera in local metres.</param>
-    internal void Build(ReadOnlySpan<RenderLamp> lamps, in Matrix4x4 viewProjection, Vector3 eye, int width, int height)
+    /// <param name="shadows">Chooses the lamps with a shadow. Without it no lamp gets one, and the earlier choice stays.</param>
+    internal void Build(ReadOnlySpan<RenderLamp> lamps, in Matrix4x4 viewProjection, Vector3 eye, int width, int height, bool shadows = false)
     {
         ArgumentOutOfRangeException.ThrowIfGreaterThan(lamps.Length, MaximumInputs, nameof(lamps));
         // The planes between two columns or rows pass through the eye. Their distance to a lamp is linear in its place.
@@ -99,6 +114,8 @@ internal sealed class RenderLampGrid
         (Count, Dropped) = (Math.Min(count, MaximumLamps), Math.Max(count - MaximumLamps, 0));
         var header = MemoryMarshal.Cast<byte, float>(_bytes.AsSpan(0, MaskOffset));
         header[0] = Count;
+        HasShadows = shadows && ChooseShadows(lamps, choices[..Count]);
+        header[3] = HasShadows ? 1 : 0;
         (header[1], header[2]) = (SliceScale, SliceShift);
         (header[4], header[5]) = ((float)Columns / width, (float)Rows / height);
         var masks = Masks;
@@ -111,6 +128,68 @@ internal sealed class RenderLampGrid
             Mark(masks, Columns, (int)(cells >> 8 & 15), (int)(cells >> 12 & 15), number);
             Mark(masks, Columns + Rows, (int)(cells >> 16 & 31), (int)(cells >> 21 & 31), number);
         }
+    }
+
+    private bool ChooseShadows(ReadOnlySpan<RenderLamp> lamps, ReadOnlySpan<Choice> choices)
+    {
+        const int rows = RenderLampShadow.Lamps;
+        Span<(float Score, int Number)> best = stackalloc (float, int)[rows];
+        best.Fill((-1, -1));
+        for (var number = 0; number < choices.Length; number++)
+        {
+            ref readonly var lamp = ref lamps[choices[number].Index];
+            if (!lamp.CastsShadow)
+                continue;
+            var score = choices[number].Score * (HadShadow(lamp) ? KeepShadow : 1);
+            var place = rows;
+            while (place > 0 && score > best[place - 1].Score)
+                place--;
+            if (place == rows)
+                continue;
+            best[place..^1].CopyTo(best[(place + 1)..]);
+            best[place] = (score, number);
+        }
+
+        // First the lamps whose map is still right, then those that moved, and the others where there is room.
+        Span<int> numbers = stackalloc int[rows];
+        numbers.Fill(-1);
+        for (var step = 0; step < 3; step++)
+            foreach (ref var choice in best)
+            {
+                if (choice.Number < 0)
+                    continue;
+                ref readonly var lamp = ref lamps[choices[choice.Number].Index];
+                var shadow = RenderLampShadow.Create(lamp);
+                var row = 0;
+                while (row < rows && (numbers[row] >= 0 || !(step == 0 ? _slots[row].Shadow == shadow :
+                    step == 1 ? lamp.Id != 0 && _slots[row].Id == lamp.Id : true)))
+                    row++;
+                if (row == rows)
+                    continue;
+                numbers[row] = choice.Number;
+                _slots[row] = new(shadow, lamp.Id, true);
+                choice.Number = -1;
+            }
+
+        var table = _bytes.AsSpan(ShadowOffset);
+        var any = false;
+        for (var row = 0; row < rows; row++)
+        {
+            any |= _slots[row].Active = numbers[row] >= 0;
+            var terms = numbers[row] >= 0 ? _slots[row].Shadow.DepthTerms : default;
+            MemoryMarshal.Cast<byte, int>(table)[row] = numbers[row];
+            MemoryMarshal.Cast<byte, float>(table)[rows + row] = terms.X;
+            MemoryMarshal.Cast<byte, float>(table)[2 * rows + row] = terms.Y;
+        }
+        return any;
+    }
+
+    private bool HadShadow(in RenderLamp lamp)
+    {
+        foreach (ref readonly var slot in _slots.AsSpan())
+            if (slot.Active && (lamp.Id != 0 ? slot.Id == lamp.Id : slot.Shadow.Position == lamp.Position))
+                return true;
+        return false;
     }
 
     /// <summary>Light on a surface, for a pixel place and a depth in metres. The sum runs in the order of the shader.</summary>

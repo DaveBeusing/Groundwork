@@ -255,6 +255,7 @@ float4 Shade(VertexOutput input, float visibility, float4 albedo)
     float size = dot(plane, plane);
     if (magnitude == 0)
         lampNormal = plane * rsqrt(max(size, 1e-30));
+    float3 faceNormal = lampNormal;
     float sunlight = CloudSunlight(input.Local);
     visibility *= sunlight;
     float3 toLight = SunDirection.xyz;
@@ -354,7 +355,7 @@ float4 Shade(VertexOutput input, float visibility, float4 albedo)
         color.a = cliffs ? 1 : color.a;
     }
     [branch] if (LampsShine())
-        color.rgb += surfaceColor * LampLight(input.Position.xy, input.ViewDepth, input.Local, lampNormal);
+        color.rgb += surfaceColor * LampLight(input.Position.xy, input.ViewDepth, input.Local, lampNormal, faceNormal);
 #if defined(TERRAIN_GROUND)
     // Water lies over all light that the ground scatters. The fine structure moves with the render origin through the lanes of
     // the grain. Without it the ground has no puddles.
