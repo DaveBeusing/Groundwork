@@ -11,16 +11,21 @@ functions, the constants and the sun of `Sky.hlsl`. The color of the surface is 
 air comes on top.
 
 - **Same as the sky:** a surface at the end of the air gets exactly the samples of the sky that it hides. Nearer terrain has
-  less air in front of it than the sky beside it, so a distant ridge stays darker than the sky, as in nature.
+  less air in front of it than the sky beside it, so a distant ridge stays darker than the sky, as in nature. By day, the ground
+  at the horizon of a planet of 4 km has about 60 % less light of the air than the sky above it for an eye at 2 metres, and
+  22 % less at 30 metres.
 - **Ground, flight and orbit:** there is one calculation for all heights, without a volume, a history or a limit of distance.
 - **Samples:** the sky takes eight. Rays shorter than twice the smaller scale height take four, and rays shorter than half of
   it two. Dense air shortens these limits.
 - **Order:** the pass runs after the opaque surfaces and the water, before sky, transparent props, rain and interface.
 - **Clouds and fog:** the foreground composite already integrates the air up to the terrain that it draws. There the pass
-  reaches only the pixels outside of the coverage proof. Over the session globe the composite owns every surface, and the pass is left out.
+  reaches only the pixels outside of the coverage proof. Over the session globe and over ground to the horizon the composite
+  owns every surface, and nothing is drawn. The composite takes more samples, so the light of the same air differs by 1 to
+  2.3 % by day and by about 4 % with the sun at the horizon.
 
 A small planet can have such dense air that near ground looks misty. `RenderSkyHaze.ClearMeters` keeps surfaces
-nearer than this clearer. From that distance on the air is real, and there is no edge. It does not apply to the foreground composite.
+nearer than this clearer. From that distance on the air is real, and there is no edge. It does not apply to the
+foreground composite. Keep it below the distance to which that proves its coverage, or an edge shows there.
 
 `SkyHazeReference` in the tests is the CPU reference of the shader. The first frame with haze creates one pipeline and no buffer. If that
 fails, the renderer goes on without haze and does not try again.

@@ -317,6 +317,36 @@ public sealed partial class PresentationSmokeTests
         }
     }
 
+    [TestMethod, TestCategory("WindowsDesktopSmoke")]
+    public void WarpVolumeAuroraSceneOutputSkyHazeCoversTheGlobeFromOrbitUnlessTheCompositeDoes()
+    {
+        using var gpu = SessionGlobeDevice();
+        var request = SessionGlobeFrame(300, -.7f);
+        var clouds = RenderSessionGlobe(gpu, request, GlobeLayers, D3D12OpticalStatus.ReadyRasterForeground);
+        var hazyClouds = RenderSessionGlobe(gpu, Hazy(request), GlobeLayers, D3D12OpticalStatus.ReadyRasterForeground);
+        AssertSameImage(clouds, hazyClouds);
+        Assert.AreEqual(0, gpu.HazeDrawsForTests);
+
+        var plain = request with { Sky = request.Sky!.Value with { Optical = null, CloudLighting = null } };
+        var clear = GpuDevice.RenderOffscreen(gpu, 192, 108, plain);
+        var hazy = GpuDevice.RenderOffscreen(gpu, 192, 108, Hazy(plain));
+        Assert.AreEqual(1, gpu.HazeDrawsForTests);
+        int ground = 0, changed = 0;
+        for (var y = 0; y < clear.Height; y++)
+        for (var x = 0; x < clear.Width; x++)
+        {
+            if (clear.DepthAt(x, y) < 1) ground++;
+            if (!Changed(clear, hazy, x, y)) continue;
+            changed++;
+            Assert.IsLessThan(1f, clear.DepthAt(x, y));
+        }
+        Assert.IsGreaterThan(clear.Width * clear.Height / 10, ground);
+        Assert.IsGreaterThan(ground * 9 / 10, changed);
+        CloseFilteringDevice(gpu);
+
+        static RenderFrame Hazy(RenderFrame frame) => frame with { Sky = frame.Sky!.Value with { Haze = new(0) } };
+    }
+
     private static float HazeLinear(byte value)
     {
         var display = value / 255f;

@@ -7,6 +7,9 @@ internal sealed unsafe partial class GpuDevice
     // Like the depth of the session globe, but ground fog applies.
     private const float WholeGroundDepthMarker = 3;
 
+    // Ground to the horizon proves every distance, so the composite covers the whole replay below it.
+    private bool _foregroundCoversWholeGround;
+
     private bool TryPrepareVolumeForegroundExtras(GpuTarget target, in RenderFrame frame,
         D3D12Renderer owner, in VolumeOpticalAdmission admission,
         out D3D12VolumeOpticalAdmissionReason reason)
@@ -35,7 +38,8 @@ internal sealed unsafe partial class GpuDevice
                 projection, sky.PlanetRadiusMeters, fineMin, fineMax, target.Width, target.Height,
                 out var depth)) return false;
         var rays = admission.Rays;
-        if (distant?.CompletesScene(new(rays.Eye.X, rays.Eye.Y, rays.Eye.Z), scene.FarPlane) == true)
+        _foregroundCoversWholeGround = distant?.CompletesScene(new(rays.Eye.X, rays.Eye.Y, rays.Eye.Z), scene.FarPlane) == true;
+        if (_foregroundCoversWholeGround)
             depth = new(default, default, new(projection.M33, projection.M43 / sky.PlanetRadiusMeters, WholeGroundDepthMarker, 0),
                 default, default);
         if (sky.GroundFog is { } requested && !GroundFogNativeConstants.IsEmpty(requested))

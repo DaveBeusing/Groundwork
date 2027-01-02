@@ -6,6 +6,9 @@ namespace Groundwork.Rendering.D3D12;
 
 internal sealed unsafe partial class GpuDevice
 {
+    /// <summary>Frames in which the haze covered the image, without those where the composite hides it.</summary>
+    internal int HazeDrawsForTests { get; private set; }
+
     private ID3D12RootSignature* _hazeRoot;
     private ID3D12PipelineState* _hazePipeline;
     private bool _hazeUnavailable;
@@ -38,6 +41,10 @@ internal sealed unsafe partial class GpuDevice
 
     private void DrawHaze(ID3D12GraphicsCommandList* commands, GpuTarget target, in RenderFrame frame)
     {
+        // The plan is made before the coverage of the ground is known.
+        if (_recordingVolumeForeground && _foregroundCoversWholeGround)
+            return;
+        HazeDrawsForTests++;
         var sky = frame.Sky!.Value;
         var scene = frame.Scene!.Value;
         PrepareSkyConstants(target, sky, out var atmosphere);
