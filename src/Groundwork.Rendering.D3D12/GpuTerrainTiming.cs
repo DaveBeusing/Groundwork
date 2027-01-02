@@ -146,6 +146,8 @@ internal sealed unsafe partial class GpuDevice
         internal uint InterfaceEnd;
         internal uint LightningStart;
         internal uint LightningEnd;
+        internal uint GroundLightningStart;
+        internal uint GroundLightningEnd;
         internal uint SmokeStart;
         internal uint SmokeEnd;
     }
@@ -173,7 +175,7 @@ internal sealed unsafe partial class GpuDevice
             MeasuresPassEdges = measurePassEdges;
             MeasuresComputeEdges = measureComputeEdges;
 
-            var queryCount = measureSky ? ShadowQueryCount + 36 : measureShadows ? ShadowQueryCount : TerrainQueryCount;
+            var queryCount = measureSky ? ShadowQueryCount + 38 : measureShadows ? ShadowQueryCount : TerrainQueryCount;
             if (measurePassEdges)
                 queryCount += 2;
             if (measureComputeEdges)
@@ -307,7 +309,8 @@ internal sealed unsafe partial class GpuDevice
                     ParticlesMicroseconds = layout.ParticlesStart == 0 ? 0 : Microseconds(ticks, layout.ParticlesStart, layout.ParticlesEnd),
                     PlumesMicroseconds = layout.PlumesStart == 0 ? 0 : Microseconds(ticks, layout.PlumesStart, layout.PlumesEnd),
                     InterfaceMicroseconds = layout.InterfaceStart == 0 ? 0 : Microseconds(ticks, layout.InterfaceStart, layout.InterfaceEnd),
-                    LightningMicroseconds = layout.LightningStart == 0 ? 0 : Microseconds(ticks, layout.LightningStart, layout.LightningEnd),
+                    LightningMicroseconds = (layout.LightningStart == 0 ? 0 : Microseconds(ticks, layout.LightningStart, layout.LightningEnd)) +
+                        (layout.GroundLightningStart == 0 ? 0 : Microseconds(ticks, layout.GroundLightningStart, layout.GroundLightningEnd)),
                     SmokeMicroseconds = layout.SmokeStart == 0 ? 0 : Microseconds(ticks, layout.SmokeStart, layout.SmokeEnd),
                     CloudShadowMicroseconds = layout.CloudShadowStart == 0 ? 0 : Microseconds(ticks, layout.CloudShadowStart, layout.CloudShadowEnd),
                     BouncedLightMicroseconds = layout.BouncedLightStart == 0 ? 0 : Microseconds(ticks, layout.BouncedLightStart, layout.BouncedLightEnd),

@@ -14,6 +14,11 @@ static const float GroundPieces = 2;
 // Difference of two weights at which their pieces change over, and how much the height of the texture moves that line.
 static const float GroundPieceSeam = 0.15;
 static const float GroundPieceRelief = 0.2;
+// The depth fades out between these distances in metres and these cosines of the view, where it costs much and shows little.
+static const float2 GroundReliefRange = float2(5, 8);
+static const float2 GroundReliefFlat = float2(0.1, 0.25);
+// Heights end at twice the spread of the texture, above and below the surface.
+static const float GroundReliefLimit = 2;
 
 // Red and green hold the slope, blue the lightness, alpha the height.
 Texture2DArray<float4> GroundLayers : register(t1, space2);
@@ -24,7 +29,7 @@ cbuffer GroundSet : register(b0, space2)
     float4 GroundTone[GroundTextures];
     // Strength of the coarse structure, the repeats in one period, how many times larger the far copy is, and one for scattered pieces.
     float4 GroundShape[GroundTextures];
-    // Mean of slope and lightness that rounding left in the smallest mip.
+    // Mean of slope and lightness that rounding left in the smallest mip, then the spread of the height in metres.
     float4 GroundMean[GroundTextures];
 };
 
@@ -55,8 +60,8 @@ float3 GroundSigned(float3 value)
     return (value * 255 - 128) / 127;
 }
 
-// The piece of a texture around one corner of the grid, with its own shift and turn. Slope in xy, lightness in z, height in w.
-float4 GroundPiece(uint kind, uint axis, float2 uv, float2 dx, float2 dy, float2 corner, float count)
+// Where the piece of a texture around one corner of the grid reads it, with its own shift and turn.
+float2 PlaceGroundPiece(uint kind, uint axis, float2 uv, float2 corner, float count, out float2x2 rotation)
 {
     // The pattern repeats after one period, like the texture. Two rows shift by one corner.
     float turns = floor(corner.y / count);
@@ -65,10 +70,17 @@ float4 GroundPiece(uint kind, uint axis, float2 uv, float2 dx, float2 dy, float2
     float3 chance = TerrainGrainHash(uint3((uint2)own, kind + GroundKinds * axis));
     float2 turn;
     sincos(3.14159265 * chance.z, turn.y, turn.x);
-    float2x2 rotation = float2x2(turn.x, -turn.y, turn.y, turn.x);
+    rotation = float2x2(turn.x, -turn.y, turn.y, turn.x);
     float2 middle = float2(corner.x + 0.5 * corner.y, corner.y) / GroundPieces;
-    float4 texel = GroundLayers.SampleGrad(GroundSampler, float3(mul(rotation, uv - middle) + chance.xy, kind),
-        mul(rotation, dx), mul(rotation, dy));
+    return mul(rotation, uv - middle) + chance.xy;
+}
+
+// Slope in xy, lightness in z, height in w.
+float4 GroundPiece(uint kind, uint axis, float2 uv, float2 dx, float2 dy, float2 corner, float count)
+{
+    float2x2 rotation;
+    float2 place = PlaceGroundPiece(kind, axis, uv, corner, count, rotation);
+    float4 texel = GroundLayers.SampleGrad(GroundSampler, float3(place, kind), mul(rotation, dx), mul(rotation, dy));
     float3 value = GroundSigned(texel.rgb) - GroundMean[kind].xyz;
     return float4(mul(value.xy, rotation), value.z, texel.a);
 }
@@ -94,20 +106,107 @@ float FindGroundPieces(float2 uv, out float2 first, out float2 second)
     return (2 * high + low - 1) / max(1 - 3 * low, 1e-6);
 }
 
-// Two pieces at most. The line between them follows the height of the texture, so stones stay whole.
+// From this lead on a pixel shows one piece alone.
+static const float GroundPieceReach = GroundPieceSeam + GroundPieceRelief;
+
+// The line between two pieces follows the height of the texture, so stones stay whole.
+float ShareGroundPieces(float lead, float one, float other)
+{
+    return 0.5 + 0.5 * clamp((lead + (one - other) * GroundPieceRelief) / GroundPieceSeam, -1, 1);
+}
+
+// Two pieces at most.
 float4 ScatterGround(uint kind, uint axis, float2 uv, float2 dx, float2 dy, float repeats)
 {
     float2 first, second;
     float lead = FindGroundPieces(uv, first, second);
     float4 one = GroundPiece(kind, axis, uv, dx, dy, first, GroundPieces * repeats);
-    [branch] if (lead < GroundPieceSeam + GroundPieceRelief)
+    [branch] if (lead < GroundPieceReach)
     {
         float4 other = GroundPiece(kind, axis, uv, dx, dy, second, GroundPieces * repeats);
-        float share = 0.5 + 0.5 * clamp((lead + (one.w - other.w) * GroundPieceRelief) / GroundPieceSeam, -1, 1);
+        float share = ShareGroundPieces(lead, one.w, other.w);
         // The mean is zero, so the length of both shares keeps the contrast. A plain mix would turn flat.
         one = float4(lerp(other.xyz, one.xyz, share) / sqrt(share * share + (1 - share) * (1 - share)), lerp(other.w, one.w, share));
     }
     return one;
+}
+
+// One kind near the eye, seen along one axis. With scattered pieces it is the strongest one at the pixel.
+struct GroundRelief
+{
+    uint Kind;
+    uint Axis;
+    float Scale;
+    float Level;
+    float Spread; // In metres, faded.
+    float2 Place; // Of the pixel in the texture.
+    float2x2 Turn;
+};
+
+// The way in the texture for a way in metres.
+float2 TurnGroundRelief(GroundRelief relief, float3 way)
+{
+    way *= relief.Scale;
+    return mul(relief.Turn, relief.Axis == 0 ? way.yz : relief.Axis == 1 ? way.zx : way.xy);
+}
+
+// Height in metres above the surface, which is the middle of the texture. GroundReliefReference is the CPU reference.
+float GroundReliefHeight(GroundRelief relief, float2 place)
+{
+    float height = GroundLayers.SampleLevel(GroundSampler, float3(place, relief.Kind), relief.Level).a;
+    // The texture holds high and deep places compressed. At the limit the root is 1 / sqrt(1 + limit^2).
+    const float root = rsqrt(1 + GroundReliefLimit * GroundReliefLimit);
+    float part = clamp((height * 255 - 128) / 127, -GroundReliefLimit * root, GroundReliefLimit * root);
+    return relief.Spread * part * rsqrt(1 - part * part);
+}
+
+// Returns the height where the view ray meets the relief. The ray passes the pixel at height zero, moves by the way for
+// each metre down and runs from the highest to the lowest height, so a texture at its middle height moves nothing.
+float MeetGroundRelief(GroundRelief relief, float3 way, float facing)
+{
+    float2 along = TurnGroundRelief(relief, way);
+    float limit = GroundReliefLimit * relief.Spread;
+    // A whole number of equal steps would jump with the angle and draw rings around the eye. So the last step is shorter.
+    float steps = 4 + 8 * (1 - facing);
+    float fall = 2 * limit / steps;
+    float high = limit;
+    float above = limit - GroundReliefHeight(relief, relief.Place - limit * along);
+    // Rounding may miss the deepest ground.
+    float met = -limit;
+    [loop] for (uint index = 1; index < steps + 1; index++)
+    {
+        float low = max(limit - index * fall, -limit);
+        float below = low - GroundReliefHeight(relief, relief.Place - low * along);
+        [branch] if (below <= 0)
+        {
+            // A straight line between both heights meets the ray here.
+            met = high - (high - low) * above / max(above - below, 1e-9);
+            break;
+        }
+        high = low;
+        above = below;
+    }
+    return met;
+}
+
+// Share of the sunlight that the relief leaves, from a short way toward the sun. Away leads from the pixel to the met place.
+float ShadeGroundRelief(GroundRelief relief, float3 normal, float3 toLight, float3 away, float height)
+{
+    const uint steps = 5;
+    float limit = GroundReliefLimit * relief.Spread;
+    float rise = dot(normal, toLight);
+    // A very low sun would need a long way. Its shadows are cut instead.
+    float2 along = TurnGroundRelief(relief, (toLight - rise * normal) / max(rise, 0.15));
+    float2 start = relief.Place + TurnGroundRelief(relief, away);
+    float covered = 0;
+    [loop] for (uint index = 1; index <= steps; index++)
+    {
+        // Short steps first, because near stones matter most.
+        float part = index / (float)steps;
+        float ray = (limit - height) * part * part;
+        covered = max(covered, GroundReliefHeight(relief, start + ray * along) - height - ray);
+    }
+    return 1 - saturate(covered / max(0.25 * limit, 1e-9));
 }
 
 // One texture, seen along one axis. Adds its slope along the terrain axes, its lightness and its height.
@@ -167,8 +266,60 @@ void ReadGround(uint kind, float3 axes, float3 position, float3 across, float3 d
     tone = slopeLight.w * GroundTone[kind].rgb;
 }
 
-// Changes the color and tilts the unit normal. Rock adds its beds, cracks and veins. Derivatives run before the branches.
-void ApplyGround(float3 local, float3 offset, float3 low, float3 high, bool rock, inout float3 color, inout float3 normal)
+// The eye is the point that the projection cannot show: x, y and w of its clip position are zero.
+float3 GroundEye()
+{
+    float4 x = float4(WorldViewProjection[0].x, WorldViewProjection[1].x, WorldViewProjection[2].x, WorldViewProjection[3].x);
+    float4 y = float4(WorldViewProjection[0].y, WorldViewProjection[1].y, WorldViewProjection[2].y, WorldViewProjection[3].y);
+    float4 w = float4(WorldViewProjection[0].w, WorldViewProjection[1].w, WorldViewProjection[2].w, WorldViewProjection[3].w);
+    float3 across = cross(y.xyz, w.xyz);
+    return -(x.w * across + y.w * cross(w.xyz, x.xyz) + w.w * cross(x.xyz, y.xyz)) / dot(x.xyz, across);
+}
+
+// Gives ground near the eye its depth. The surface itself, its depth in the image and its shadow map stay flat.
+void ApplyGroundRelief(uint kind, float strength, float3 axes, float3 eye, float3 toLight, bool sun, float3 normal, float sharp,
+    inout float3 position, inout float visibility)
+{
+    float distance = length(eye);
+    float3 view = -eye / max(distance, 1e-4);
+    float facing = -dot(view, normal);
+    // It also ends where another projection or another kind takes over, and where pieces or the larger copy change the texture.
+    float side = max(axes.x, max(axes.y, axes.z));
+    float scale = GroundShape[kind].y / GroundPeriod;
+    float texel = log2(max(sharp * scale, 1e-9));
+    strength *= saturate((GroundReliefRange.y - distance) / (GroundReliefRange.y - GroundReliefRange.x)) *
+        saturate((facing - GroundReliefFlat.x) / (GroundReliefFlat.y - GroundReliefFlat.x)) * saturate(4 * side - 2);
+    if (GroundShape[kind].z > 1) strength *= saturate(-5.5 - texel);
+    if (GroundShape[kind].w > 0) strength *= saturate(-3 - texel);
+    [branch] if (strength <= 0)
+        return;
+    float3 size;
+    GroundLayers.GetDimensions(size.x, size.y, size.z);
+    GroundRelief relief;
+    relief.Kind = kind;
+    relief.Axis = axes.x >= axes.y && axes.x >= axes.z ? 0 : axes.y >= axes.z ? 1 : 2;
+    relief.Scale = scale;
+    relief.Level = max(texel + log2(size.x), 0);
+    relief.Place = (relief.Axis == 0 ? position.yz : relief.Axis == 1 ? position.zx : position.xy) * scale;
+    relief.Turn = float2x2(1, 0, 0, 1);
+    [branch] if (GroundShape[kind].w > 0)
+    {
+        // Rays stay in the strongest piece. Its depth ends at the line to the next one, so none jumps there.
+        float2 first, second;
+        strength *= saturate(FindGroundPieces(relief.Place, first, second) / GroundPieceReach);
+        relief.Place = PlaceGroundPiece(kind, relief.Axis, relief.Place, first, GroundPieces * round(scale * GroundPeriod), relief.Turn);
+    }
+    relief.Spread = strength * GroundMean[kind].w;
+    float3 way = (view + facing * normal) / facing;
+    float height = MeetGroundRelief(relief, way, facing);
+    position -= height * way;
+    [branch] if (sun && dot(normal, toLight) > 0)
+        visibility *= lerp(1, ShadeGroundRelief(relief, normal, toLight, -height * way, height), strength);
+}
+
+// Changes the color and tilts the unit normal. The relief also takes sunlight away. Rock adds its beds, cracks and veins. Derivatives run before the branches.
+void ApplyGround(float3 local, float3 offset, float3 low, float3 high, bool rock, float3 toLight, bool sun,
+    inout float3 color, inout float3 normal, inout float visibility)
 {
     float3 across = ddx(local);
     float3 down = ddy(local);
@@ -218,6 +369,9 @@ void ApplyGround(float3 local, float3 offset, float3 low, float3 high, bool rock
     axes = sum > 1e-6 ? axes / sum : float3(1, 0, 0);
     axes = max(axes - 0.1, 0);
     axes /= axes.x + axes.y + axes.z;
+
+    [branch] if (GroundMean[first].w > 0)
+        ApplyGroundRelief(first, saturate(total) * saturate(4 - 8 * share), axes, GroundEye() - local, toLight, sun, normal, sharp, position, visibility);
 
     float3 slope, tone;
     float height;

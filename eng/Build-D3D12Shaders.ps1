@@ -136,6 +136,7 @@ $shaders = @(
     @{ EntryPoint = 'BoltPS'; Profile = 'ps_6_0'; Output = 'LightningBolt.ps.dxil'; Source = 'Lightning.hlsl' },
     @{ EntryPoint = 'GlowVS'; Profile = 'vs_6_0'; Output = 'LightningGlow.vs.dxil'; Source = 'Lightning.hlsl' },
     @{ EntryPoint = 'GlowPS'; Profile = 'ps_6_0'; Output = 'LightningGlow.ps.dxil'; Source = 'Lightning.hlsl' },
+    @{ EntryPoint = 'GlowPS'; Profile = 'ps_6_0'; Output = 'LightningGlow.Both.ps.dxil'; Source = 'Lightning.hlsl'; Defines = @('-D', 'LIGHTNING_BOTH=1') },
     @{ EntryPoint = 'SmokeNoiseCS'; Profile = 'cs_6_0'; Output = 'SmokeNoise.cs.dxil'; Source = 'Smoke.hlsl' },
     @{ EntryPoint = 'SmokeLightCS'; Profile = 'cs_6_0'; Output = 'SmokeLight.cs.dxil'; Source = 'Smoke.hlsl' },
     @{ EntryPoint = 'SmokeVS'; Profile = 'vs_6_0'; Output = 'Smoke.vs.dxil'; Source = 'Smoke.hlsl' },

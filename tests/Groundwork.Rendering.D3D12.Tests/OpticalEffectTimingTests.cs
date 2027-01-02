@@ -2,6 +2,7 @@ using System.Collections.Immutable;
 using System.Numerics;
 using System.Text.Json;
 using Groundwork.Rendering.Optics;
+using Groundwork.Rendering.Textures;
 
 namespace Groundwork.Rendering.D3D12.Tests;
 
@@ -10,7 +11,7 @@ public sealed partial class PresentationSmokeTests
     private static readonly JsonSerializerOptions OpticalTimingJson = new() { WriteIndented = true };
 
     private sealed record OpticalEffect(string Name, RenderSky Sky, bool KeepsHistory = false, float Rain = 0, float Snow = 0, bool Water = false,
-        bool SimpleWater = false, bool SunnyWater = false, bool SeabedLight = false, bool Spray = false, bool Ground = false, bool Grain = false, bool Rock = false, bool Occlusion = false, bool Temporal = false, bool Shadow = false, Vector2? Smoke = null, int Smokes = 1, bool Textures = false, bool Lightning = false, bool Scattered = false, bool Small = false, bool Wet = false, bool NearLight = false, RenderImage? Image = null, bool Particles = false, bool Large = false, bool Engines = false,
+        bool SimpleWater = false, bool SunnyWater = false, bool SeabedLight = false, bool Spray = false, bool Ground = false, bool Grain = false, bool Rock = false, bool Occlusion = false, bool Temporal = false, bool Shadow = false, Vector2? Smoke = null, int Smokes = 1, bool Textures = false, bool Lightning = false, bool Scattered = false, bool Small = false, bool Deep = false, bool Wet = false, bool NearLight = false, RenderImage? Image = null, bool Particles = false, bool Large = false, bool Engines = false,
         bool Lamps = false, bool LampShadows = false, bool Bounced = false);
 
     private sealed record OpticalEffectTiming(string View, string Effect, int Width, int Height, double MedianMicroseconds,
@@ -51,7 +52,7 @@ public sealed partial class PresentationSmokeTests
             Assert.AreEqual("warp", report.RootElement.GetProperty("adapterKind").GetString());
             var timings = report.RootElement.GetProperty("timings").EnumerateArray().ToArray();
             // Five globe views include temporal layers; closed ice, lake, grain and cliffs add four rows.
-            Assert.HasCount(50 + 5 * 4 + 4, timings);
+            Assert.HasCount(52 + 5 * 4 + 4, timings);
             foreach (var timing in timings)
             {
                 var effect = timing.GetProperty("Effect").GetString()!;
@@ -96,7 +97,7 @@ public sealed partial class PresentationSmokeTests
         // The routes with history compile as long as all others together, so they get their own run and deadline there.
         foreach (var (night, history) in warp ? new (bool, bool?)[] { (true, false), (true, true) } : [(false, null), (true, null)])
         {
-            await using var run = await StartGroundFogRun(PlainSceneOutput, warp, measured: !warp, GroundSquares(warp ? 32 : 512), bouncedLight: true);
+            await using var run = await StartGroundFogRun(PlainSceneOutput, warp, measured: !warp, GroundOfStones(warp ? 32 : 512), bouncedLight: true);
             if (!warp) await run.ResizeClient(width, height);
             if (stableClock) HoldStableClock(run.Gpu);
             var camera = run.NaturalCamera(rise: .1f);
@@ -116,7 +117,7 @@ public sealed partial class PresentationSmokeTests
             {
                 run.Gpu.TemporalAntialiasingEnabledForTests = effect.Temporal;
                 await run.AwaitIdle();
-                run.Gpu.ScatterGroundForTests(effect.Scattered, effect.Small ? SmallRepeats(first["ground"]) : 0);
+                run.Gpu.ScatterGroundForTests(effect.Scattered, effect.Small ? SmallRepeats(first["ground"]) : 0, Relief(effect));
                 var drawn = await run.Draw(View(effect));
                 Assert.AreEqual(D3D12OpticalStatus.ReadyRasterForeground, drawn.Snapshot.OpticalStatus, effect.Name);
                 if (effect.Ground || effect.SunnyWater) first.Add(effect.Name, drawn.Pixels);
@@ -132,6 +133,9 @@ public sealed partial class PresentationSmokeTests
                 AssertGrainCoversTheImage(first["ground-grain"], first["ground-textures"]);
                 AssertGrainCoversTheImage(first["ground-textures"], first["ground-textures-rock"]);
                 AssertGrainCoversTheImage(first["ground-textures"], first["ground-textures-scattered"]);
+                AssertGrainCoversTheImage(first["ground-textures"], first["ground-textures-deep"]);
+                // No depth is left at the lines between pieces, so fewer pixels change than without pieces.
+                AssertGrainCoversTheImage(first["ground-textures-scattered"], first["ground-textures-deep-scattered"], .4);
                 AssertGrainCoversTheImage(first["ground-textures-small"], first["ground-textures-small-scattered"]);
                 AssertGrainCoversTheImage(first["ground-grain"], first["ground-wet"]);
                 AssertGrainCoversTheImage(first["ground-textures"], first["ground-textures-wet"]);
@@ -150,7 +154,7 @@ public sealed partial class PresentationSmokeTests
                 // Another effect ends the history. One frame more shows the cost of a running view.
                 run.Gpu.TemporalAntialiasingEnabledForTests = effects[index].Temporal;
                 await run.AwaitIdle();
-                run.Gpu.ScatterGroundForTests(effects[index].Scattered, effects[index].Small ? SmallRepeats(first["ground"]) : 0);
+                run.Gpu.ScatterGroundForTests(effects[index].Scattered, effects[index].Small ? SmallRepeats(first["ground"]) : 0, Relief(effects[index]));
                 if (effects[index].KeepsHistory || effects[index].Temporal) await run.Draw(View(effects[index]));
                 var maps = run.Gpu.RecordedLampShadows;
                 var drawn = await run.Draw(View(effects[index]));
@@ -180,6 +184,8 @@ public sealed partial class PresentationSmokeTests
             }
 
             // In the middle of the image a repeat covers 64 pixels. There the larger copy takes over, and both are read.
+            static float Relief(OpticalEffect effect) => effect.Deep ? GroundTexture.MaximumReliefMeters : 0;
+
             int SmallRepeats(OffscreenFrame ground)
             {
                 var depth = ground.DepthAt(ground.Width / 2, ground.Height / 2);
@@ -302,8 +308,15 @@ public sealed partial class PresentationSmokeTests
             }
         }
 
+        static GroundTextureSet GroundOfStones(int size)
+        {
+            // In the small image of the check the larger copy would take over at the feet, where no depth is left.
+            GroundTexture stones = new(GroundStones(size, .5f), new(.6f), .5f, 0, 512, Larger: size > 32 ? 16 : 1);
+            return new([stones, stones, stones, stones, stones, stones with { Structure = 1 }]);
+        }
+
         // Otherwise the row would show the time of plain ground.
-        static void AssertGrainCoversTheImage(OffscreenFrame plain, OffscreenFrame grain)
+        static void AssertGrainCoversTheImage(OffscreenFrame plain, OffscreenFrame grain, double share = .5)
         {
             int ground = 0, changed = 0;
             for (var y = 0; y < plain.Height; y++)
@@ -313,7 +326,7 @@ public sealed partial class PresentationSmokeTests
                 if (!plain.ColorAt(x, y).SequenceEqual(grain.ColorAt(x, y))) changed++;
             }
             Assert.IsGreaterThan(plain.Width * plain.Height * 9 / 10, ground);
-            Assert.IsGreaterThan(ground / 2, changed);
+            Assert.IsGreaterThan((int)(share * ground), changed);
         }
 
         // An effect without its light or wind would show the time of the plain sea.
@@ -533,6 +546,8 @@ public sealed partial class PresentationSmokeTests
             new("ground-textures", air, Ground: true, Grain: true, Textures: true),
             new("ground-textures-rock", air, Ground: true, Grain: true, Rock: true, Textures: true),
             new("ground-textures-scattered", air, Ground: true, Grain: true, Textures: true, Scattered: true),
+            new("ground-textures-deep", air, Ground: true, Grain: true, Textures: true, Deep: true),
+            new("ground-textures-deep-scattered", air, Ground: true, Grain: true, Textures: true, Scattered: true, Deep: true),
             new("ground-textures-small", air, Ground: true, Grain: true, Textures: true, Small: true),
             new("ground-textures-small-scattered", air, Ground: true, Grain: true, Textures: true, Scattered: true, Small: true),
             new("ground-occlusion", air, Ground: true, Occlusion: true),

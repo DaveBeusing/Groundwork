@@ -12,7 +12,23 @@ internal static class ScatteredGroundReference
     /// <summary>Slope along both texture axes, lightness and height. The place counts repeats.</summary>
     internal static Vector4 Scattered(CookedTexture texture, uint kind, uint axis, double u, double v, int repeats)
     {
-        long count = Pieces * repeats;
+        var (first, second, lead) = Find(u, v);
+        Vector4 one = Piece(texture, kind, axis, first, u, v, repeats), two = Piece(texture, kind, axis, second, u, v, repeats);
+        var share = (float)(.5 + .5 * Math.Clamp((lead + (one.W - two.W) * Relief) / Seam, -1, 1));
+        var mix = Vector4.Lerp(two, one, share);
+        return new(new Vector3(mix.X, mix.Y, mix.Z) / MathF.Sqrt(share * share + (1 - share) * (1 - share)), mix.W);
+    }
+
+    /// <summary>The height near a place in the strongest piece there, and the share of depth that the line to the next one leaves.</summary>
+    internal static (Func<double, double, float> Height, float Share) Strongest(CookedTexture texture, uint kind, uint axis, double u, double v, int repeats)
+    {
+        var (first, _, lead) = Find(u, v);
+        return ((x, y) => Piece(texture, kind, axis, first, x, y, repeats).W, (float)Math.Clamp(lead / (Seam + Relief), 0, 1));
+    }
+
+    // The corners of the two strongest pieces and the lead of the first one.
+    private static ((double X, double Y) First, (double X, double Y) Second, double Lead) Find(double u, double v)
+    {
         var y = Pieces * v;
         var x = Pieces * u - .5 * y;
         double left = Math.Floor(x), low = Math.Floor(y);
@@ -23,29 +39,24 @@ internal static class ScatteredGroundReference
             (left + upper, low + upper, upper > 0 ? a + b - 1 : 1 - a - b),
             (left + 1, low, upper > 0 ? 1 - b : a), (left, low + 1, upper > 0 ? 1 - a : b),
         };
-        var least = corners[0].Weight <= corners[1].Weight && corners[0].Weight <= corners[2].Weight ? 0 : corners[1].Weight <= corners[2].Weight ? 1 : 2;
-        var first = corners[least == 0 ? 1 : 0];
-        var second = corners[least == 2 ? 1 : 2];
-        double near = first.Weight - corners[least].Weight, other = second.Weight - corners[least].Weight;
-        var lead = (near - other) / Math.Max(near + other, 1e-6);
-        Vector4 one = Piece(first.X, first.Y), two = Piece(second.X, second.Y);
-        var share = (float)(.5 + .5 * Math.Clamp((lead + (one.W - two.W) * Relief) / Seam, -1, 1));
-        var mix = Vector4.Lerp(two, one, share);
-        return new(new Vector3(mix.X, mix.Y, mix.Z) / MathF.Sqrt(share * share + (1 - share) * (1 - share)), mix.W);
+        Array.Sort(corners, (one, other) => other.Weight.CompareTo(one.Weight));
+        double near = corners[0].Weight - corners[2].Weight, next = corners[1].Weight - corners[2].Weight;
+        return ((corners[0].X, corners[0].Y), (corners[1].X, corners[1].Y), (near - next) / Math.Max(near + next, 1e-6));
+    }
 
-        Vector4 Piece(double cornerX, double cornerY)
-        {
-            // Two rows shift by one corner, and the pattern repeats with the texture.
-            var turns = Math.Floor(cornerY / count);
-            var ownX = (long)(cornerX + turns * count / 2);
-            var ownY = (long)(cornerY - turns * count);
-            ownX -= count * (long)Math.Floor(ownX / (double)count);
-            var chance = Hash((uint)ownX, (uint)ownY, kind + GroundTextureSet.Count * axis);
-            var (sin, cos) = Math.SinCos(Math.PI * chance.Z);
-            double du = u - (cornerX + .5 * cornerY) / Pieces, dv = v - cornerY / Pieces;
-            var value = Plain(texture, cos * du - sin * dv + chance.X, sin * du + cos * dv + chance.Y);
-            return new((float)(value.X * cos + value.Y * sin), (float)(value.Y * cos - value.X * sin), value.Z, value.W);
-        }
+    private static Vector4 Piece(CookedTexture texture, uint kind, uint axis, (double X, double Y) corner, double u, double v, int repeats)
+    {
+        // Two rows shift by one corner, and the pattern repeats with the texture.
+        long count = Pieces * repeats;
+        var turns = Math.Floor(corner.Y / count);
+        var ownX = (long)(corner.X + turns * count / 2);
+        var ownY = (long)(corner.Y - turns * count);
+        ownX -= count * (long)Math.Floor(ownX / (double)count);
+        var chance = Hash((uint)ownX, (uint)ownY, kind + GroundTextureSet.Count * axis);
+        var (sin, cos) = Math.SinCos(Math.PI * chance.Z);
+        double du = u - (corner.X + .5 * corner.Y) / Pieces, dv = v - corner.Y / Pieces;
+        var value = Plain(texture, cos * du - sin * dv + chance.X, sin * du + cos * dv + chance.Y);
+        return new((float)(value.X * cos + value.Y * sin), (float)(value.Y * cos - value.X * sin), value.Z, value.W);
     }
 
     /// <summary>The texture without pieces.</summary>

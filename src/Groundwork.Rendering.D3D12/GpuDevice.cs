@@ -408,7 +408,7 @@ internal sealed unsafe partial class GpuDevice : IDisposable
             PropsReceiveShadows: hasProps && shadows.Constants.Enabled && ReceivesPropShadows(frame.Scene!.Value),
             TemporalAntialiasing: PrepareTemporalAntialiasing(sceneTarget, frame, subsequent.HasValue), ImageExposure: RecordsImageExposure, ImageGlow: RecordsImageGlow,
             UserInterface: PrepareInterface(),
-            Lightning: PrepareLightning(frame),
+            Lightning: PrepareLightning(frame), CompositeLightsGround: CompositeLightsGround(frame),
             Smoke: PrepareSmoke(frame, sceneTarget),
             NearLight: _recordingNearLight,
             Spray: water == WaterView.Surface && PrepareSpray(frame, sceneTarget),

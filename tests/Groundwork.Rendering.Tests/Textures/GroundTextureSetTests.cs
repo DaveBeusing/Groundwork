@@ -51,6 +51,8 @@ public sealed class GroundTextureSetTests
         Refuses(good, good with { Larger = 0 }, "a copy without a size");
         Refuses(good, good with { Slope = float.NaN }, "no slope");
         Refuses(good, good with { Tone = new(0, 2, 0) }, "a tone that turns negative");
+        Refuses(good, good with { ReliefMeters = .016f }, "a relief above which feet would float");
+        Refuses(good, good with { ReliefMeters = -.001f }, "a relief below zero");
         Assert.ThrowsExactly<ArgumentException>(() => new GroundTextureSet([good]));
         // Textures for props follow the kinds.
         var all = Enumerable.Repeat(good, GroundTextureSet.MaximumTextures + 1).ToArray();
@@ -65,6 +67,23 @@ public sealed class GroundTextureSetTests
             Assert.ThrowsExactly<ArgumentException>(() => Create(first, last), $"The set took {reason}.");
         static GroundTextureSet Create(GroundTexture first, GroundTexture last) => new([first, first, first, first, first, last]);
         static GroundTexture Ground(CookedTexture texture) => new(texture, new(.2f), 1, 1, 128);
+    }
+
+    [TestMethod]
+    public void HeightsAreReadBackAndEndAtTwiceTheSpread()
+    {
+        Assert.AreEqual(0, GroundTexture.ReadHeight(128));
+        var last = float.NegativeInfinity;
+        for (var alpha = 0; alpha <= 255; alpha++)
+        {
+            var height = GroundTexture.ReadHeight(alpha);
+            Assert.IsGreaterThanOrEqualTo(last, height);
+            Assert.IsLessThanOrEqualTo(2.0001f, MathF.Abs(height));
+            last = height;
+            // The way back, as a cooker writes it.
+            if (MathF.Abs(height) < 1.99f) Assert.AreEqual(alpha, 128 + 127 * height / MathF.Sqrt(1 + height * height), .01f);
+        }
+        Assert.AreEqual(1, GroundTexture.ReadHeight(128 + 127 * MathF.Sqrt(.5f)), .0001f);
     }
 
     private static CookedTexture Cook(int size, byte value, int? mips = null, TextureSemantic semantic = TextureSemantic.Data)

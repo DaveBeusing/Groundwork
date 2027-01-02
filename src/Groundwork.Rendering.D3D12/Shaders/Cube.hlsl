@@ -310,7 +310,8 @@ float4 Shade(VertexOutput input, float visibility, float4 albedo)
                     input.GroundLow.z, color.rgb, wall);
             }
             // The texture keeps the projection of the smooth surface, so both tilts add up.
-            ApplyGround(input.Local, TerrainGrainOffset(), input.GroundLow, input.GroundHigh, rock, color.rgb, normal);
+            ApplyGround(input.Local, TerrainGrainOffset(), input.GroundLow, input.GroundHigh, rock, toLight, range <= 0,
+                color.rgb, normal, visibility);
             normal = normalize(normal + wall - surface);
             surfaceColor = color.rgb;
             lampNormal = normal;

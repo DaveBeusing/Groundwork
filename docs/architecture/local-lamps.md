@@ -28,7 +28,7 @@ The inverse square keeps lamps physical, and the window ends them without an edg
 same, because a lamp is no point. The sum ends at 4096, which is white in every exposure and fits the half floats of the
 scene.
 
-- Terrain without a material takes its normal, with the grain and the snow on it.
+- Terrain without a material takes its normal, with the ground texture or the grain and the snow on it.
 - Props without a material take the plane of the drawn triangle, which faces the eye, as in
   [prop-sunlight.md](prop-sunlight.md). They do not need `PropSunlight`.
 - Materials answer a lamp with the same reflection as the sun, so metal shines.
