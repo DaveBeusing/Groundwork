@@ -397,7 +397,7 @@ internal sealed unsafe partial class GpuDevice : IDisposable
             PropShadows: shadows.Props is not null,
             PropsReceiveShadows: hasProps && shadows.Constants.Enabled && ReceivesPropShadows(frame.Scene!.Value),
             UserInterface: PrepareInterface(),
-            Lightning: PrepareLightning(frame),
+            Lightning: PrepareLightning(frame), CompositeLightsGround: CompositeLightsGround(frame),
             Smoke: PrepareSmoke(frame, sceneTarget));
         // An interface covers the scene, so its buffer is no source for the next frame.
         var reusableColor = _recordingOptical || UsesSceneColor || shape.UserInterface ? null : ReusableAtlasColor(target, frame, shape, damageReadbackForTests);

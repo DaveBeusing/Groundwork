@@ -15,7 +15,8 @@ internal readonly record struct GpuPassShape(
     bool SceneColor = false, bool AmbientOcclusion = false, int OutputWidth = 0, int OutputHeight = 0, bool Rain = false,
     bool Water = false, bool Underwater = false, bool CompositeOwnsOpaque = false,
     bool PropShadows = false, bool PropsReceiveShadows = false, bool UserInterface = false,
-    bool PresentedScene = false, bool Lightning = false, bool Smoke = false);
+    bool PresentedScene = false, bool Lightning = false, bool Smoke = false,
+    bool CompositeLightsGround = false);
 
 /// <summary>Portable declarations for the existing recorder. Native bindings stay with the queue owner.</summary>
 internal static class GpuPassPlan
@@ -279,12 +280,16 @@ internal static class GpuPassPlan
                 if (shape.Water)
                     AddWater(Water, WaterDepth, drawColor);
                 // Clouds and fog in front of the ground follow. They take light of their own and dim this one. Both opaque
-                // passes of the foreground route end at the same depth, so one pass lights both images.
+                // passes of the foreground route end at the same depth, so one pass lights both images. The composite of cloud
+                // layers lights the ground that it reads by itself, so only the kept image is left, if there is one.
                 if (shape.Lightning)
                 {
-                    var drawn = Output(drawColor, RenderResourceState.ColorAttachment, RenderLoadAction.Load);
-                    Add(LightningGround, [Input(Depth, RenderResourceState.ShaderRead)], shape.ForegroundReplay && !shape.CompositeOwnsOpaque
-                        ? [drawn, Output(worldColor, RenderResourceState.ColorAttachment, RenderLoadAction.Load)] : [drawn]);
+                    ImmutableArray<RenderPassOutput> images = shape.CompositeLightsGround ? [] :
+                        [Output(drawColor, RenderResourceState.ColorAttachment, RenderLoadAction.Load)];
+                    if (shape.ForegroundReplay && !shape.CompositeOwnsOpaque)
+                        images = images.Add(Output(worldColor, RenderResourceState.ColorAttachment, RenderLoadAction.Load));
+                    if (!images.IsEmpty)
+                        Add(LightningGround, [Input(Depth, RenderResourceState.ShaderRead)], images);
                 }
             }
         }

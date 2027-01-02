@@ -16,18 +16,10 @@ static const float LayeredOpaque = 0.004;  // transmission, one display step
 static const float LayeredDim = 0.07;      // transmission below which a cloud keeps its last optical depth to the sun
 static const float LayeredFill = 0.03;     // transmission below which a dense cloud counts as endless
 
-// Lengths are planet radii. LightningBolt.InClouds is the twin.
-struct LayeredFlash
-{
-    float4 Start; // first end of the flash
-    float4 Way;   // to the other end, inverse of its squared length
-    float4 Light; // that a dense cloud beside the flash sends on
-};
-// Bound to other constants while CloudFlashes.x is zero.
-cbuffer LayeredFlashFrame : register(b2)
-{
-    LayeredFlash LayeredFlashes[4];
-}
+// Bound to other constants while both counts of CloudFlashes are zero.
+#define LIGHTNING_DEPTH OpticalDepth
+#define LIGHTNING_REGISTER b2
+#include "LightningGround.hlsli"
 
 // Light per unit of extinction. A cloud scatters it so often that it comes from everywhere, so it has no direction and no
 // shadow: it fades with the distance to the flash alone.

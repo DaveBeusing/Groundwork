@@ -191,6 +191,12 @@ public sealed class SceneOutputLightningTests
         // One pass lights both images of the world, or the only one.
         Assert.HasCount(2, plan.Passes.Single(pass => pass.Id == GpuPassPlan.LightningGround).Outputs);
         Assert.HasCount(1, owned!.Passes.Single(pass => pass.Id == GpuPassPlan.LightningGround).Outputs);
+        // The composite of cloud layers lights its own ground. Only the kept image is left, if there is one.
+        Assert.IsTrue(GpuPassPlan.TryCreate(clouds with { CompositeLightsGround = true }, out var layered));
+        Assert.AreEqual(plan.Passes.Single(pass => pass.Id == GpuPassPlan.LightningGround).Outputs[1],
+            layered!.Passes.Single(pass => pass.Id == GpuPassPlan.LightningGround).Outputs.Single());
+        Assert.IsTrue(GpuPassPlan.TryCreate(clouds with { CompositeLightsGround = true, CompositeOwnsOpaque = true }, out var alone));
+        Assert.IsFalse(alone!.Passes.Any(pass => pass.Id == GpuPassPlan.LightningGround));
     }
 
     [TestMethod]

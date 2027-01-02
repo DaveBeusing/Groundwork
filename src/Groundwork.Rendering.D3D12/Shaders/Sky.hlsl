@@ -40,7 +40,7 @@ cbuffer Atmosphere : register(b0)
     // Reference extension at256; authenticated Volume cloud extension after padded raster constants at432.
 #if defined(LAYERED_CLOUDS)
     CloudColumnView CloudColumns;
-    uint4 CloudFlashes; // number of flashes that light the layers
+    uint4 CloudFlashes; // number of flashes that light the layers, and the ground behind them
     float4 CloudFormationUnused;
 #else
     float4 CloudShell; // base/radius, thickness/radius, radius/feature, coverage

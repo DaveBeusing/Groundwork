@@ -420,8 +420,9 @@ internal sealed unsafe partial class GpuDevice
         if (frame.Sky.Value.CloudLayers is { } layers)
             *(CloudLayerConstants*)(constants + VolumeCloudLayerOffset) = CloudLayerConstants.Create(layers, radius);
         if (frame.Sky.Value.HasClouds) *(CloudConstants*)(constants + VolumeCloudConstantOffset) = PrepareCloudConstants(frame.Sky.Value);
-        _cloudFlashes = frame.Sky.Value.CloudLayers.HasValue ? WriteCloudFlashes(frame) : 0;
-        if (_cloudFlashes != 0) *(uint*)(constants + VolumeCloudFlashOffset) = _cloudFlashes;
+        (_cloudFlashes, _groundFlashes) = frame.Sky.Value.CloudLayers.HasValue ? WriteCloudFlashes(target, frame) : default;
+        if (_cloudFlashes != 0) ((uint*)(constants + VolumeCloudFlashOffset))[0] = _cloudFlashes;
+        if (_groundFlashes != 0) ((uint*)(constants + VolumeCloudFlashOffset))[1] = _groundFlashes;
         ObserveUse(_volumeOpticalConstants);
         // Null while the volume sky blends directly over the linear scene target, which is already bound for writing.
         var source = _recordingVolumeForeground ? _opticalColor : _volumeOpticalColor;

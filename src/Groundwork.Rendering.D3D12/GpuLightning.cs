@@ -9,7 +9,7 @@ namespace Groundwork.Rendering.D3D12;
 /// <summary>Bolts, and the light of their flashes on the ground.</summary>
 internal sealed unsafe partial class GpuDevice
 {
-    private static readonly int s_cloudFlashOffset = (sizeof(LightningFrameConstants) + RenderLightning.Maximum * sizeof(LightningGlow) + 255) & ~255;
+    private static readonly int s_cloudFlashOffset = sizeof(LightningFrameConstants) + RenderLightning.Maximum * sizeof(LightningGlow);
     private static readonly int s_lightningPointOffset = (s_cloudFlashOffset + RenderLightning.Maximum * sizeof(CloudFlash) + 255) & ~255;
     private static readonly int s_lightningStride = (s_lightningPointOffset + RenderLightning.Maximum * LightningBolt.Points * sizeof(LightningPoint) + 255) & ~255;
     private ID3D12RootSignature* _lightningRoot;
@@ -21,6 +21,7 @@ internal sealed unsafe partial class GpuDevice
     private byte* _lightningMapped;
     private bool _lightningUnavailable;
     private uint _cloudFlashes;
+    private uint _groundFlashes;
 
     [StructLayout(LayoutKind.Sequential)]
     private readonly record struct LightningFrameConstants(Matrix4x4 ToClip, Vector3 Right, float NearTimesFar, Vector3 Rise, float Far,
@@ -44,10 +45,11 @@ internal sealed unsafe partial class GpuDevice
             if (_glowPipeline == null)
                 _glowPipeline = CreateLightningPipeline("LightningGlow", SceneColorFormat, D3D12_BLEND.D3D12_BLEND_DEST_COLOR);
             // Clouds in front of terrain keep the world in a target of their own until the composite.
-            if (_recordingVolumeForeground && CompositeOwnsOpaque && _glowOpticalPipeline == null)
+            var lit = CompositeLightsGround(frame);
+            if (_recordingVolumeForeground && !lit && CompositeOwnsOpaque && _glowOpticalPipeline == null)
                 _glowOpticalPipeline = CreateLightningPipeline("LightningGlow", OpticalSceneFormat, D3D12_BLEND.D3D12_BLEND_DEST_COLOR);
             // The second image shows where the composite has no proof.
-            if (_recordingVolumeForeground && !CompositeOwnsOpaque && _glowBothPipeline == null)
+            if (_recordingVolumeForeground && !lit && !CompositeOwnsOpaque && _glowBothPipeline == null)
                 _glowBothPipeline = CreateLightningPipeline("LightningGlow", OpticalSceneFormat, D3D12_BLEND.D3D12_BLEND_DEST_COLOR,
                     second: SceneColorFormat);
             if (_lightningMapped != null)
@@ -70,30 +72,36 @@ internal sealed unsafe partial class GpuDevice
         }
     }
 
-    /// <summary>Returns the number of flashes that light the layers of this frame.</summary>
-    private uint WriteCloudFlashes(in RenderFrame frame)
+    /// <summary>The composite of cloud layers reads the ground anyway. Lighting it there saves a pass that blends 16 bytes a pixel.</summary>
+    private bool CompositeLightsGround(in RenderFrame frame) => _recordingVolumeForeground && frame.Sky is { CloudLayers: not null };
+
+    /// <summary>Returns the numbers of flashes that light the layers of this frame and the ground behind them.</summary>
+    private (uint Clouds, uint Ground) WriteCloudFlashes(GpuTarget target, in RenderFrame frame)
     {
         if (_lightningUnavailable || _lightningMapped == null || frame.Scene is not { Lightning: { Visible: true } lightning } scene)
-            return 0;
-        return (uint)LightningBolt.InClouds(lightning, scene.View, frame.Sky!.Value,
-            new Span<CloudFlash>(_lightningMapped + _nextFrame * s_lightningStride + s_cloudFlashOffset, RenderLightning.Maximum));
+            return default;
+        var ground = _recordingVolumeForeground ? WriteLightningConstants(target, scene) : 0;
+        return ((uint)LightningBolt.InClouds(lightning, scene.View, frame.Sky!.Value,
+            new Span<CloudFlash>(_lightningMapped + _nextFrame * s_lightningStride + s_cloudFlashOffset, RenderLightning.Maximum)), (uint)ground);
     }
 
     /// <summary>Every root argument needs an address. Without a flash no shader reads it.</summary>
     private void BindCloudFlashes(ID3D12GraphicsCommandList* commands, uint parameter, ulong unread)
     {
-        if (_cloudFlashes != 0) ObserveUse(_lightningConstants);
-        commands->SetGraphicsRootConstantBufferView(parameter, _cloudFlashes == 0 ? unread
-            : _lightningConstants->GetGPUVirtualAddress() + (ulong)(_nextFrame * s_lightningStride + s_cloudFlashOffset));
+        var lit = _cloudFlashes != 0 || _groundFlashes != 0;
+        if (lit) ObserveUse(_lightningConstants);
+        commands->SetGraphicsRootConstantBufferView(parameter, lit
+            ? _lightningConstants->GetGPUVirtualAddress() + (ulong)(_nextFrame * s_lightningStride) : unread);
     }
 
     /// <summary>Lights the ground by its depth, before clouds, fog and water around the camera come in front of it.</summary>
-    private void LightGround(ID3D12GraphicsCommandList* commands, GpuTarget target, D3D12_CPU_DESCRIPTOR_HANDLE rtv, in RenderScene scene)
+    private void LightGround(ID3D12GraphicsCommandList* commands, GpuTarget target, D3D12_CPU_DESCRIPTOR_HANDLE rtv, in RenderFrame frame)
     {
-        if (WriteLightningConstants(target, scene) == 0)
+        if (WriteLightningConstants(target, frame.Scene!.Value) == 0)
             return;
-        var optical = _recordingVolumeForeground;
+        var optical = _recordingVolumeForeground && !CompositeLightsGround(frame);
         var both = optical && !CompositeOwnsOpaque;
+        if (!optical) rtv = target.Rtv;
         if (optical) ObserveUse(_opticalColor);
         if (!optical || both) ObserveUse(target.Buffer);
         BeginLightning(commands, target, rtv, both);
