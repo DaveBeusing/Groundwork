@@ -102,6 +102,9 @@ public sealed partial class PresentationSmokeTests
         AssertOrder(below.Passes.Select(pass => pass.Id).ToArray(),
             foreground ? GpuPassPlan.OpticalComposite : GpuPassPlan.Sky, GpuPassPlan.Underwater, GpuPassPlan.Rain);
         Assert.AreEqual(RenderResourceState.ShaderRead, sea.Passes.Single(pass => pass.Id == GpuPassPlan.Water).Inputs.Single().State);
+        // Water reads the shadows of the lamps, like the terrain before it.
+        Assert.IsTrue(GpuPassPlan.TryCreate(shape with { Water = true, LampShadows = ShadowPassKind.Cached }, out var lamps));
+        Assert.HasCount(2, lamps!.Passes.Single(pass => pass.Id == GpuPassPlan.Water).Inputs);
 
         // Where the composite covers every opaque pixel, only the optical world needs the water.
         Assert.AreEqual(foreground, GpuPassPlan.TryCreate(shape with { Water = true, CompositeOwnsOpaque = true }, out var owned));
