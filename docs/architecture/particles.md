@@ -61,7 +61,8 @@ One `Particles` pass follows clouds, fog and water and comes before rain:
    Within a group the order is that of the pool, so overlapping parts do not flicker.
 4. Draw one quad for each part. Dust and chips cover, sparks only add light.
 
-The buffer takes 6.3 MiB, and it exists from the first frame with a part. Its positions
+The buffer takes 6.3 MiB, and it exists from the first frame with a part. That frame clears
+the parts once, because new memory can hold anything. The positions
 count from an anchor in whole metres that follows the camera after 64 m.
 
 `ParticleMotion` is the CPU reference for the motion and the order.

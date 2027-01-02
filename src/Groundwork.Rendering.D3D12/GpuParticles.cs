@@ -20,6 +20,8 @@ internal sealed unsafe partial class GpuDevice
     private static readonly int s_particleBlockOffset = (sizeof(ParticleFrameConstants) + 255) & ~255;
     private static readonly int s_particleBurstOffset = s_particleBlockOffset + RenderParticlePool.Blocks * sizeof(ParticleBlock);
     private static readonly int s_particleStride = (s_particleBurstOffset + RenderParticlePool.MaximumBursts * sizeof(ParticleBurstConstants) + 255) & ~255;
+    // The constants end with this many zeros, which clear the parts before the first frame.
+    private const int ParticleZeroBytes = 65536;
     private ID3D12RootSignature* _particleComputeRoot;
     private ID3D12RootSignature* _particleRoot;
     private ID3D12PipelineState* _particleStep;
@@ -32,7 +34,7 @@ internal sealed unsafe partial class GpuDevice
     private bool _particlesUnavailable;
     // What the buffer holds after the last submitted frame, and after the frame that is recorded now.
     private (PropPoint Anchor, long Step)? _particleTime, _recordedParticleTime;
-    private ID3D12Resource* _particleReadback;
+    private ID3D12Resource* _particleReadback, _particleGarbage;
 
     [StructLayout(LayoutKind.Sequential)]
     private readonly record struct ParticleFrameConstants(Matrix4x4 ToClip, Vector3 Eye, float Ahead, Vector3 Shift, uint StepCount,
@@ -57,18 +59,18 @@ internal sealed unsafe partial class GpuDevice
             _particleSum = CreateCloudNoisePipeline("ParticleSum.cs.dxil", _particleComputeRoot);
             _particlePlace = CreateCloudNoisePipeline("ParticlePlace.cs.dxil", _particleComputeRoot);
             _particlePipeline = CreateParticlePipeline();
-            // New memory is zero, and no burst has the number zero. So parts of a lost device never come back.
             _particles = CreateResource(_device, D3D12_HEAP_TYPE.D3D12_HEAP_TYPE_DEFAULT,
                 Buffer(ParticleBytes) with { Flags = D3D12_RESOURCE_FLAGS.D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS },
                 D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_COMMON);
             ObserveResource(_particles, D3D12ResourceOwner.SceneColor);
             _particleConstants = CreateResource(_device, D3D12_HEAP_TYPE.D3D12_HEAP_TYPE_UPLOAD,
-                Buffer((ulong)(_frames.Length * s_particleStride)), D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_GENERIC_READ);
+                Buffer((ulong)(_frames.Length * s_particleStride + ParticleZeroBytes)), D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_GENERIC_READ);
             ObserveResource(_particleConstants, D3D12ResourceOwner.SceneColor);
             void* mapped = null;
             var unread = new D3D12_RANGE();
             Check(_particleConstants->Map(0, &unread, &mapped), "Map particle constants");
             _particleMapped = (byte*)mapped;
+            new Span<byte>(_particleMapped + _frames.Length * s_particleStride, ParticleZeroBytes).Clear();
             return true;
         }
         catch (GpuNativeException) when (!IsRemoved)
@@ -106,6 +108,8 @@ internal sealed unsafe partial class GpuDevice
         const D3D12_RESOURCE_STATES compute = D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE;
         const D3D12_RESOURCE_STATES pixel = D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE;
         // A buffer returns to the common state after every command list.
+        if (_particleTime is null)
+            ClearParticles(commands);
         RecordTransition(commands, _particles, D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_COMMON, write);
         RecordTransition(commands, _depth, D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_DEPTH_WRITE, compute | pixel);
         if (shadows.Enabled)
@@ -176,6 +180,23 @@ internal sealed unsafe partial class GpuDevice
         static PropPoint Anchor(PropPoint eye) => new(Math.Round(eye.X), Math.Round(eye.Y), Math.Round(eye.Z));
     }
 
+    // No burst has the number zero, so cleared parts belong to none. New memory can hold anything.
+    private void ClearParticles(ID3D12GraphicsCommandList* commands)
+    {
+        const D3D12_RESOURCE_STATES common = D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_COMMON;
+        const D3D12_RESOURCE_STATES copy = D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_COPY_DEST;
+        if (_particleGarbage != null) Fill(_particleGarbage, 0);
+        Fill(_particleConstants, (ulong)(_frames.Length * s_particleStride));
+
+        void Fill(ID3D12Resource* source, ulong offset)
+        {
+            RecordTransition(commands, _particles, common, copy);
+            for (ulong at = 0; at < ParticleKeys; at += ParticleZeroBytes)
+                commands->CopyBufferRegion(_particles, at, source, offset, Math.Min(ParticleZeroBytes, ParticleKeys - at));
+            RecordTransition(commands, _particles, copy, common);
+        }
+    }
+
     private void WriteParticleConstants(int offset, GpuTarget target, in RenderScene scene, in ShadowConstants shadows, PropPoint anchor, Vector3 shift, int steps)
     {
         var particles = scene.Particles!;
@@ -206,11 +227,17 @@ internal sealed unsafe partial class GpuDevice
     /// <summary>A frame that is recorded but never runs leaves the parts where they were.</summary>
     private void PublishParticles() => _particleTime = _recordedParticleTime ?? _particleTime;
 
-    /// <summary>Copies the parts of every later frame for <see cref="ReadParticlesForTests"/>.</summary>
+    /// <summary>Copies the parts of every later frame for <see cref="ReadParticlesForTests"/>. Before the first one the memory holds garbage.</summary>
     internal void PrepareParticlesForTests()
     {
-        if (_particleReadback == null)
-            _particleReadback = CreateResource(_device, D3D12_HEAP_TYPE.D3D12_HEAP_TYPE_READBACK, Buffer(ParticleBytes), D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_COPY_DEST);
+        if (_particleReadback != null) return;
+        _particleGarbage = CreateResource(_device, D3D12_HEAP_TYPE.D3D12_HEAP_TYPE_UPLOAD, Buffer(ParticleZeroBytes), D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_GENERIC_READ);
+        void* mapped = null;
+        var unread = new D3D12_RANGE();
+        Check(_particleGarbage->Map(0, &unread, &mapped), "Map particle garbage");
+        new Span<byte>(mapped, ParticleZeroBytes).Fill(0xa5);
+        _particleGarbage->Unmap(0, null);
+        _particleReadback = CreateResource(_device, D3D12_HEAP_TYPE.D3D12_HEAP_TYPE_READBACK, Buffer(ParticleBytes), D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_COPY_DEST);
     }
 
     /// <summary>The parts in the order of the pool, the places of the image in their order from the camera, and the anchor. Needs an idle queue.</summary>
@@ -304,13 +331,14 @@ internal sealed unsafe partial class GpuDevice
         ReleaseObservedResource(_particleConstants);
         ReleaseObservedResource(_particles);
         Release(_particleReadback);
+        Release(_particleGarbage);
         Release(_particlePipeline);
         Release(_particlePlace);
         Release(_particleSum);
         Release(_particleStep);
         Release(_particleRoot);
         Release(_particleComputeRoot);
-        _particleConstants = _particles = _particleReadback = null;
+        _particleConstants = _particles = _particleReadback = _particleGarbage = null;
         _particleMapped = null;
         _particlePipeline = _particlePlace = _particleSum = _particleStep = null;
         _particleRoot = _particleComputeRoot = null;
