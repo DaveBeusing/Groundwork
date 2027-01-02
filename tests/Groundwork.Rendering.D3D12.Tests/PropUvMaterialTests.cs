@@ -283,7 +283,7 @@ public sealed partial class PresentationSmokeTests
                     : [new(1, 1, new(1.5f, 0, 0), Quaternion.Identity, 1, uint.MaxValue)]
                 : [new(0, 0, Vector3.Zero, rotation ?? Quaternion.Identity, 1, uint.MaxValue)];
             Assert.AreEqual(PropCellResult.Accepted, Props.TryStage(request, new(0, foregroundReference ? 4396 : 0, -5), placements));
-            Gpu = new(warp, enableDebugLayer: true, enableDred: true,
+            Gpu = new(warp, enableDebugLayer: debug, enableDred: debug,
                 twilightPreview: foregroundReference || volumeForeground ? true : null, opticalPreview: foregroundReference || volumeForeground ? true : null,
                 skySolarTable: foregroundReference ? false : null, fuseTerrainSky: foregroundReference ? false : null,
                 region: terrain ?? new([new(RenderMesh.Create([], []), Vector3.Zero)]),
@@ -291,7 +291,7 @@ public sealed partial class PresentationSmokeTests
                 propMipTailPreview: propMipTailPreview, sceneColorOutput: sceneColorOutput, session: session, pipelineTrace: trace,
                 volumeForegroundOpticalPreview: volumeForeground);
             AssertPlanetAdapter(Gpu.Adapter, warp);
-            Assert.IsTrue(Gpu.DredEnabled);
+            Assert.AreEqual(debug, Gpu.DredEnabled);
             Gpu.PropStream = Props;
         }
         internal D3D12TextureTarget[] Publish(PbrMaterialDescriptor material, uint? paletteKey = null, float? alphaMaskCutoff = null)

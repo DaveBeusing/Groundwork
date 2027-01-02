@@ -3,6 +3,7 @@
 #include "CloudShadow.hlsli"
 #define LAMP_BRDF
 #include "Lamps.hlsli"
+#include "PlanetLight.hlsli"
 
 cbuffer PropFrame : register(b0)
 {
@@ -151,7 +152,7 @@ float4 PSPropsMaterial(PropMaterialVertex input) : SV_Target
     if (surface.RoughnessInNormalAlpha == 0 && surface.TextureSlots.z < PropTextureCapacity)
         roughness *= PropMaps[surface.TextureSlots.z].SampleLevel(PropSampler, input.Uv, 0).r;
     baseColor *= input.Color.rgb;
-    float3 color = baseColor * (1 - metallic) * occlusion * SunAmbient.rgb + emissive;
+    float3 color = baseColor * (1 - metallic) * occlusion * (SunAmbient.rgb + PlanetLight(normal)) + emissive;
     float3 view = PropUnit(HalfEye - 0.5 * input.Local);
     float normalLight = saturate(dot(normal, SunDirection.xyz));
     float normalView = saturate(dot(normal, view));
@@ -225,7 +226,7 @@ float4 PSPropsMaterialMipTail(PropMaterialVertex input) : SV_Target
     }
     bool bumpy = MaterialRow < min(PropMaterialCount, PropMaterialCapacity) && (PropBumpLightRows >> MaterialRow & 1) != 0 && fine < roughness;
     baseColor *= input.Color.rgb;
-    float3 color = baseColor * (1 - metallic) * occlusion * SunAmbient.rgb + emissive;
+    float3 color = baseColor * (1 - metallic) * occlusion * (SunAmbient.rgb + PlanetLight(normal)) + emissive;
     float3 view = PropUnit(HalfEye - 0.5 * input.Local);
     float normalLight = saturate(dot(normal, SunDirection.xyz));
     float normalView = saturate(dot(normal, view));
