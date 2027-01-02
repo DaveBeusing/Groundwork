@@ -5,7 +5,7 @@ using static Groundwork.Voxels.Tests.PlanetLandscapeTests;
 namespace Groundwork.Voxels.Tests;
 
 [TestClass]
-public sealed class PlanetDistantSurfaceTests
+public sealed class PlanetOpticalDistantSurfaceTests
 {
     private const double Range = 400;
     private static readonly PlanetDensityField Ground = Field(42, PlanetLandscapeMassifTests.Massifs);
