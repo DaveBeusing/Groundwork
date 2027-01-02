@@ -1,0 +1,36 @@
+# Distant roughness
+
+A normal map shows its bumps only near the camera. Each smaller mip averages them, so its normals get flat and the surface
+turns smooth: the highlight gets narrow and up to about 18 times too bright, and single pixels glitter when the view
+moves. `TextureCooker.WidenRoughness` moves the lost slopes into the roughness of these mips.
+
+**Use.** Cook the normal and the roughness map as before, pass both with the `NormalStrength` of their material, and use
+the result as the roughness map, or pack it with `PackNormalRoughness`. It is opt-in. Nothing else changes: no shader, no
+pass, no texture and no memory. Only materials that sample mips gain from it. The result depends on the strength, so a
+material with another strength needs its own map. Materials without a roughness map need a constant one.
+
+**Rule.** The squared GGX alpha counts as the spread of the slopes along both axes together. For a texel of a smaller mip it is
+the sum of
+
+- the mean squared alpha of all full-size texels below it,
+- their mean squared slope against the normal that this mip shows, after the strength is applied,
+- a twelfth of the squared slope to each of its four neighbors, because filtering between two texels blends their normals
+  and loses a part of the difference.
+
+The roughness is the fourth root. The full size, green, blue and alpha stay as they are. Textures count as repeating, so
+edges of a map that does not repeat can turn slightly rougher. The calculation uses only operations that IEEE 754 rounds
+exactly, so every processor cooks the same bytes, and the asset ID names both inputs and the strength.
+
+**Result.** `WidenedRoughnessTests` compares a pixel with 256 samples of the full size for footprints of 2 to 64 texels:
+
+| | Wet rock | Ice |
+| --- | --- | --- |
+| Middle of the highlight before | 0.9 to 14.1 times | 0.9 to 17.9 times |
+| Middle of the highlight after | 0.95 to 1.06 times | 0.92 to 1.09 times |
+| Light over all directions after | 0.87 to 0.98 times | 0.98 to 1.01 times |
+| False change between two frames | 15 % of before | 13 % of before |
+
+**Limits.** One round lobe cannot repeat the shape of every highlight. Strong bumps lose up to 13 % of their light at a
+steep view, and the faint rim far from the middle can be too bright or too dark. Stretched footprints at a flat view count
+as round. Ground textures and the procedural grain have no highlight yet and need their own step, see
+[issue 628](https://github.com/DaveBeusing/Groundwork/issues/628).
