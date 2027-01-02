@@ -33,6 +33,10 @@ internal sealed unsafe partial class GpuDevice
     private ID3D12PipelineState* _temporalResolvePipeline;
     private ID3D12PipelineState* _temporalSkyPipeline;
     private ID3D12PipelineState* _temporalForegroundPipeline;
+    private ID3D12PipelineState* _temporalDetailTracePipeline;
+    private ID3D12PipelineState* _temporalDetailGroundTracePipeline;
+    private ID3D12PipelineState* _temporalDetailSkyPipeline;
+    private ID3D12PipelineState* _temporalDetailForegroundPipeline;
     private int _temporalCloudWidth, _temporalCloudHeight;
     private bool _recordingTemporalClouds;
     private uint _temporalCloudFrame;
@@ -49,8 +53,20 @@ internal sealed unsafe partial class GpuDevice
     private bool RequestsTemporalClouds(in RenderSky sky) => UsesSceneColor &&
         sky is { CloudLayers: not null, CloudLighting: not null, Optical: { Quality: RenderOpticalQuality.TemporalCloudLayers } };
 
+    private ref ID3D12PipelineState* TemporalTracePipeline(bool ground, bool detail)
+    {
+        if (ground) return ref detail ? ref _temporalDetailGroundTracePipeline : ref _temporalGroundTracePipeline;
+        return ref detail ? ref _temporalDetailTracePipeline : ref _temporalTracePipeline;
+    }
+
+    private ref ID3D12PipelineState* TemporalPipeline(bool foreground, bool detail)
+    {
+        if (foreground) return ref detail ? ref _temporalDetailForegroundPipeline : ref _temporalForegroundPipeline;
+        return ref detail ? ref _temporalDetailSkyPipeline : ref _temporalSkyPipeline;
+    }
+
     /// <summary>Prepares every resource of the temporal route. On failure the caller marches every pixel.</summary>
-    private bool TryPrepareTemporalClouds(int width, int height, bool foreground)
+    private bool TryPrepareTemporalClouds(int width, int height, bool foreground, bool detail)
     {
         _temporalCloudRecorded = null;
         try
@@ -63,26 +79,25 @@ internal sealed unsafe partial class GpuDevice
                 if (!TryCreateTemporalCloudTargets(width, height)) return false;
             }
             PrepareCloudNoise();
-            if (foreground && _temporalCloudRoot == null) AcquireTemporalForegroundPipelines();
+            ref var composite = ref TemporalPipeline(foreground, detail);
+            if (foreground && composite == null) AcquireTemporalForegroundPipelines(detail);
             if (_temporalCloudRoot == null) _temporalCloudRoot = CreateVolumeOpticalRoot(temporalClouds: true, cloudNoise: true);
-            if (_temporalTracePipeline == null)
-                _temporalTracePipeline = CreateCloudPassPipeline("SceneColor.TemporalCloudTrace.ps.dxil", _temporalCloudRoot,
-                    [TemporalRadianceFormat, TemporalTransmissionFormat, TemporalDistanceFormat]);
+            PrepareTrace(ground: false);
             // Only the globe needs it, but the renderer of the world compiles it while loading, so that a flight does not wait.
-            if (foreground && _temporalGroundTracePipeline == null)
-                _temporalGroundTracePipeline = CreateCloudPassPipeline("SceneColor.TemporalCloudTraceGround.ps.dxil", _temporalCloudRoot,
-                    [TemporalRadianceFormat, TemporalTransmissionFormat, TemporalDistanceFormat]);
+            if (foreground) PrepareTrace(ground: true);
             if (_temporalResolvePipeline == null)
                 _temporalResolvePipeline = CreateCloudPassPipeline("SceneColor.TemporalCloudResolve.ps.dxil", _temporalCloudRoot,
                     [TemporalRadianceFormat, TemporalTransmissionFormat]);
-            if (foreground && _temporalForegroundPipeline == null)
+            if (composite == null)
             {
-                _temporalForegroundPipeline = CreateComposite();
-                _session?.RetainAtlasPipelines(_device, D3D12DeviceSession.AtlasPipelineSet.TemporalForegroundClouds,
-                    [(nint)_temporalCloudRoot, (nint)_temporalTracePipeline, (nint)_temporalResolvePipeline,
-                        (nint)_temporalForegroundPipeline, (nint)_temporalGroundTracePipeline]);
+                composite = CreateFramePipeline(_temporalCloudRoot, sky: true, opticalComposite: true,
+                    volumeOpticalComposite: true, volumeCloudOpticalComposite: !foreground, volumeForegroundOpticalComposite: foreground,
+                    temporalClouds: true, cloudDetail: detail);
+                if (foreground)
+                    _session?.RetainAtlasPipelines(_device, TemporalPipelineSet(detail),
+                        [(nint)_temporalCloudRoot, (nint)_temporalResolvePipeline, (nint)TemporalTracePipeline(false, detail),
+                            (nint)TemporalTracePipeline(true, detail), (nint)composite]);
             }
-            if (!foreground && _temporalSkyPipeline == null) _temporalSkyPipeline = CreateComposite();
             return true;
         }
         catch (GpuNativeException) when (!IsRemoved)
@@ -92,24 +107,40 @@ internal sealed unsafe partial class GpuDevice
             return false;
         }
 
-        ID3D12PipelineState* CreateComposite() => CreateFramePipeline(_temporalCloudRoot, sky: true, opticalComposite: true,
-            volumeOpticalComposite: true, volumeCloudOpticalComposite: !foreground, volumeForegroundOpticalComposite: foreground,
-            temporalClouds: true);
+        void PrepareTrace(bool ground)
+        {
+            ref var trace = ref TemporalTracePipeline(ground, detail);
+            if (trace == null) trace = CreateCloudPassPipeline(
+                $"SceneColor.TemporalCloudTrace{(ground ? "Ground" : "")}{(detail ? "Detail" : "")}.ps.dxil", _temporalCloudRoot,
+                [TemporalRadianceFormat, TemporalTransmissionFormat, TemporalDistanceFormat]);
+        }
     }
+
+    private static D3D12DeviceSession.AtlasPipelineSet TemporalPipelineSet(bool detail) => detail
+        ? D3D12DeviceSession.AtlasPipelineSet.TemporalForegroundCloudDetail : D3D12DeviceSession.AtlasPipelineSet.TemporalForegroundClouds;
 
     /// <summary>Takes the pipelines of the last renderer of the session. A driver can need more than a second to compile
     /// them again, which would stop the image when a flight changes from the ground to the globe.</summary>
-    private void AcquireTemporalForegroundPipelines()
+    private void AcquireTemporalForegroundPipelines(bool detail)
     {
         // This route always targets scene color, so the descriptions are equal for every renderer of a session.
         Span<nint> objects = stackalloc nint[5];
-        if (_session?.TryAcquireAtlasPipelines(_device, D3D12DeviceSession.AtlasPipelineSet.TemporalForegroundClouds, objects) != true)
+        if (_session?.TryAcquireAtlasPipelines(_device, TemporalPipelineSet(detail), objects) != true)
             return;
-        _temporalCloudRoot = (ID3D12RootSignature*)objects[0];
-        _temporalTracePipeline = (ID3D12PipelineState*)objects[1];
-        _temporalResolvePipeline = (ID3D12PipelineState*)objects[2];
-        _temporalForegroundPipeline = (ID3D12PipelineState*)objects[3];
-        _temporalGroundTracePipeline = (ID3D12PipelineState*)objects[4];
+        // This renderer can already have some of them, from the sky route or with the other setting of the detail. The root
+        // signatures come from the same description, so they fit every pipeline.
+        if (_temporalCloudRoot == null) _temporalCloudRoot = (ID3D12RootSignature*)objects[0];
+        else Release((ID3D12RootSignature*)objects[0]);
+        Take(ref _temporalResolvePipeline, objects[1]);
+        Take(ref TemporalTracePipeline(false, detail), objects[2]);
+        Take(ref TemporalTracePipeline(true, detail), objects[3]);
+        Take(ref TemporalPipeline(true, detail), objects[4]);
+
+        static void Take(ref ID3D12PipelineState* pipeline, nint shared)
+        {
+            if (pipeline == null) pipeline = (ID3D12PipelineState*)shared;
+            else Release((ID3D12PipelineState*)shared);
+        }
     }
 
     private bool TryCreateTemporalCloudTargets(int width, int height)
@@ -192,7 +223,7 @@ internal sealed unsafe partial class GpuDevice
         commands->SetGraphicsRootDescriptorTable(2, depth);
         commands->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY.D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
         BindTemporalClouds(commands, TemporalCloudHistory);
-        DrawTemporalCloudPass(commands, MarchesGround(globe, sky) ? _temporalGroundTracePipeline : _temporalTracePipeline, 0, TemporalTraceTargets, TemporalCloudScale);
+        DrawTemporalCloudPass(commands, TemporalTracePipeline(MarchesGround(globe, sky), HasCloudDetail(sky)), 0, TemporalTraceTargets, TemporalCloudScale);
         var timing = _terrainTiming is { MeasuresSky: true } enabled ? enabled : null;
         if (timing is not null) timingLayout.CloudTraceEnd = timing.Stamp(commands, ref timingLayout);
         DrawTemporalCloudPass(commands, _temporalResolvePipeline, TemporalCloudOutput, TemporalHistoryTargets, 1);
@@ -206,7 +237,7 @@ internal sealed unsafe partial class GpuDevice
     private bool MarchesGround(bool globe, in RenderSky sky)
     {
         var eye = sky.EyeMeters;
-        var marches = globe && _temporalGroundTracePipeline != null &&
+        var marches = globe && TemporalTracePipeline(true, HasCloudDetail(sky)) != null &&
             Math.Sqrt((double)eye.X * eye.X + (double)eye.Y * eye.Y + (double)eye.Z * eye.Z) > sky.CloudRadiiMeters.Base;
         TemporalGroundMarchedForTests = marches;
         return marches;
@@ -276,12 +307,20 @@ internal sealed unsafe partial class GpuDevice
         Release(_temporalResolvePipeline);
         Release(_temporalSkyPipeline);
         Release(_temporalForegroundPipeline);
+        Release(_temporalDetailTracePipeline);
+        Release(_temporalDetailGroundTracePipeline);
+        Release(_temporalDetailSkyPipeline);
+        Release(_temporalDetailForegroundPipeline);
         Release(_temporalCloudRoot);
         _temporalTracePipeline = null;
         _temporalGroundTracePipeline = null;
         _temporalResolvePipeline = null;
         _temporalSkyPipeline = null;
         _temporalForegroundPipeline = null;
+        _temporalDetailTracePipeline = null;
+        _temporalDetailGroundTracePipeline = null;
+        _temporalDetailSkyPipeline = null;
+        _temporalDetailForegroundPipeline = null;
         _temporalCloudRoot = null;
     }
 }

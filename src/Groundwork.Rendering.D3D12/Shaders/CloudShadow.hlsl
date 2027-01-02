@@ -61,15 +61,13 @@ void CloudShadowCS(uint2 texel : SV_DispatchThreadID)
     float level = sqrt(max(0, 1 - b * b / squared));
     float depth = 0;
     // The shade ignores the detail: it would let the map jump in the wind and cost a lookup more.
-    CloudLayerConstants stack = CloudStack;
-    stack.Common.w = 0;
     float upper = 0;
     // The lowest layer comes last, so the sum before it serves ground above it.
     [unroll] for (uint turn = 1; turn <= CLOUD_LAYER_COUNT; turn++)
     {
         uint layer = turn % CLOUD_LAYER_COUNT;
         if (layer == 0) upper = depth;
-        float4 shell = stack.Shell[layer];
+        float4 shell = CloudStack.Shell[layer];
         [branch] if (shell.z > 0)
         {
             float start = squared < shell.x * shell.x ? LightExit(b, squared, shell.x) : 0;
@@ -79,7 +77,7 @@ void CloudShadowCS(uint2 texel : SV_DispatchThreadID)
             [loop] for (float from = 0; way - from > 0.001 * stride && depth < DarkDepth; from += stride)
             {
                 float covered = min(stride, way - from);
-                depth += CloudLayerDensity(stack, CloudColumns, layer, position + sun * (start + from + 0.5 * covered),
+                depth += CloudLayerDensity(CloudStack, CloudColumns, layer, position + sun * (start + from + 0.5 * covered),
                     CLOUD_SMOOTH, level * stride) * shell.z * covered;
             }
         }

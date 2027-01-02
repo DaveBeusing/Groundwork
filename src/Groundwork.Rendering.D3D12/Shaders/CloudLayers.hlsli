@@ -25,8 +25,13 @@ struct CloudColumnView
 
 float2 CloudBounds(CloudLayerConstants stack) { return asfloat(stack.Common.yz); }
 
-// Zero keeps the smooth shapes and the sky light of the height alone.
+// Zero keeps the smooth shapes and the sky light of the height alone. Shaders with detail are copies of their own, because
+// even the unused code slows a march down.
+#if defined(CLOUD_DETAIL)
 float CloudDetail(CloudLayerConstants stack) { return asfloat(stack.Common.w); }
+#else
+float CloudDetail(CloudLayerConstants stack) { return 0; }
+#endif
 
 float CloudSmooth(float value) { float t = saturate(value); return t * t * (3 - 2 * t); }
 
@@ -217,8 +222,7 @@ float CloudLayerDensity(CloudLayerConstants stack, CloudColumnView view, uint la
         float3 cells = CloudChart(stack, layer, position * shell.w);
         direction = normalize(direction + detail / (shell.w * radius) * (0.07 * CloudWave(cells.yzx * 2) + 0.035 * CloudWave(cells.zxy * 5)));
     }
-    // A mask takes the channel. An index would put the texel into indexed memory for every sample of a loop over the layers.
-    float column = dot(CloudColumnMap.SampleLevel(CloudColumnSampler, CloudColumnPlace(view, direction), 0), float4(layer == uint4(0, 1, 2, 3)));
+    float column = CloudColumnMap.SampleLevel(CloudColumnSampler, CloudColumnPlace(view, direction), 0)[layer];
     float closed = CloudSmooth((coverage - 0.55) / 0.45);
     float relief = CloudRelief(stack.Shape[layer], closed);
     float excess = CloudUniform(column) - 1 + CloudArea(stack.Shape[layer], relief);
@@ -249,12 +253,17 @@ float CloudLayerDensity(CloudLayerConstants stack, CloudColumnView view, uint la
     envelope *= lerp(1, saturate(0.35 + height / 0.25), detail * (1 - 0.5 * anvil));
     // Bulges of three sizes. The smallest soften the margin.
     float carve = 0.5;
+#if defined(CLOUD_DETAIL)
     [branch] if (!lightSample || (carving == CLOUD_FOLDED && detail > 0))
+#else
+    [branch] if (!lightSample)
+#endif
     {
         // Whole-number turns keep the period of the advection. Three axes and bent cells hide the noise grid.
         float3 fine = CloudChart(stack, layer, position * shell.w);
         float3 second = float3(dot(fine, float3(1, 4, 8)), dot(fine, float3(4, 7, -4)), dot(fine, float3(8, -4, 1)));
         fine = CloudTurn(fine);
+#if defined(CLOUD_DETAIL)
         float large = CloudBulges(CloudBend(fine), seed ^ 0xbb67ae85u);
         // The largest bulges also shade each other.
         carve += 0.9 * detail * (CLOUD_BULGE_MEAN - large);
@@ -270,6 +279,11 @@ float CloudLayerDensity(CloudLayerConstants stack, CloudColumnView view, uint la
             carve = 1 - (0.5 * large + 0.3 * CloudBulges(CloudBend(second), seed ^ 0x3c6ef372u) + small);
             carve = lerp(carve, 0.5 + 1.3 * (carve - 1 + 0.8 * CLOUD_BULGE_MEAN), detail);
         }
+#else
+        float3 third = float3(dot(fine, float3(2, 3, 6)), dot(fine, float3(3, -6, 2)), dot(fine, float3(6, 2, -3)));
+        carve = 1 - (0.5 * CloudBulges(CloudBend(fine), seed ^ 0xbb67ae85u) + 0.3 * CloudBulges(CloudBend(second), seed ^ 0x3c6ef372u) +
+            0.2 * CloudBulges(CloudBend(third), seed ^ 0xa54ff53au));
+#endif
     }
     carve *= lerp(lerp(0.5, 0.85, convection), 1, streaks);
     // Droplets grow on the way up: a cloud is thin at its base and margin and dense in its upper middle.
@@ -286,6 +300,15 @@ float CloudLayersExtinction(CloudLayerConstants stack, CloudColumnView view, flo
         [branch] if (stack.Shell[layer].z > 0)
             sum += CloudLayerDensity(stack, view, layer, position, carving, level) * stack.Shell[layer].z;
     return sum;
+}
+
+uint CloudLightCarving(uint index)
+{
+#if defined(CLOUD_DETAIL)
+    return min(index - 1, CLOUD_SMOOTH);
+#else
+    return index > 1 ? CLOUD_SMOOTH : CLOUD_CARVED;
+#endif
 }
 
 // Optical depth towards the sun. Only the first light sample is carved; the others keep the mean of the carving, apart from the folds of the second with Detail, and
@@ -306,7 +329,7 @@ float CloudLayersDepthToSun(CloudLayerConstants stack, CloudColumnView view, flo
     {
         float share = (float)index / samples;
         float end = distance * share * share;
-        sum += CloudLayersExtinction(stack, view, position + sun * (0.5 * (start + end)), min(index - 1, CLOUD_SMOOTH), level * (end - start)) * (end - start);
+        sum += CloudLayersExtinction(stack, view, position + sun * (0.5 * (start + end)), CloudLightCarving(index), level * (end - start)) * (end - start);
         start = end;
     }
     return sum;
@@ -333,11 +356,15 @@ float3 CloudLayersLight(CloudLayerConstants stack, float3 position, float3 sunDi
     sun += 0.3 / (1 + 0.1125 * depthToSun);
     float2 bounds = CloudBounds(stack);
     float height = saturate((length(position) - bounds.x) / (bounds.y - bounds.x));
+#if defined(CLOUD_DETAIL)
     float sky = 0.4 + 0.6 * height;
     // The own cloud hides the sky as well. The way to the sun tells how much of it lies above, once the sun is up.
     float rise = dot(normalize(position), sunDirection);
     sky = lerp(sky, 0.25 + 0.75 / (1 + 0.3 * depthToSun * max(rise, 0)), CloudDetail(stack) * CloudSmooth(rise / 0.2));
     return albedo * (sunlight * sun + skylight * sky) / 12.56637061436;
+#else
+    return albedo * (sunlight * sun + skylight * (0.4 + 0.6 * height)) / 12.56637061436;
+#endif
 }
 #endif
 #endif

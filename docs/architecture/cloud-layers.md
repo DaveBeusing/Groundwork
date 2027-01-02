@@ -64,6 +64,10 @@ like smooth cotton: the envelope is full at the base, so no bulge reaches it, an
   the sun gives tau. Below an elevation of about 12 degrees this fades out, because then that depth says nothing about the
   sky above.
 
+The shaders with detail are copies of their own, `*Detail.ps.dxil`, and a renderer compiles the ones that it draws. One shader
+for both cost layers without detail up to 13 percent more, although none of it ran for them. Zero and more than zero are different
+pipelines, so a host that fades the detail in should draw one frame with it while loading.
+
 The covered share stays within 0.03 and the mean depth within 6 percent of the smooth shapes, over 100,000 columns of fair
 and broken heaps, a rain deck and a thunderstorm. Fibres keep their shape. A fourth, finer octave was tried and left out: in a
 slow walk the steps of the march cannot follow it, and the change between frames tripled.

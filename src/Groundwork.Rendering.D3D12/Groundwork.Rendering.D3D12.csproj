@@ -124,11 +124,17 @@
       <EmbeddedResource Include="$(_ShaderDirectory)/SceneColor.VolumeForegroundOpticalReduced.ps.dxil" LogicalName="SceneColor.VolumeForegroundOpticalReduced.ps.dxil" WithCulture="false" />
       <EmbeddedResource Include="$(_ShaderDirectory)/SceneColor.ReducedCloud.ps.dxil" LogicalName="SceneColor.ReducedCloud.ps.dxil" WithCulture="false" />
       <EmbeddedResource Include="$(_ShaderDirectory)/SceneColor.VolumeCloudOpticalLayered.ps.dxil" LogicalName="SceneColor.VolumeCloudOpticalLayered.ps.dxil" WithCulture="false" />
+      <EmbeddedResource Include="$(_ShaderDirectory)/SceneColor.VolumeCloudOpticalLayeredDetail.ps.dxil" LogicalName="SceneColor.VolumeCloudOpticalLayeredDetail.ps.dxil" WithCulture="false" />
       <EmbeddedResource Include="$(_ShaderDirectory)/SceneColor.VolumeForegroundOpticalLayered.ps.dxil" LogicalName="SceneColor.VolumeForegroundOpticalLayered.ps.dxil" WithCulture="false" />
+      <EmbeddedResource Include="$(_ShaderDirectory)/SceneColor.VolumeForegroundOpticalLayeredDetail.ps.dxil" LogicalName="SceneColor.VolumeForegroundOpticalLayeredDetail.ps.dxil" WithCulture="false" />
       <EmbeddedResource Include="$(_ShaderDirectory)/SceneColor.VolumeCloudOpticalTemporal.ps.dxil" LogicalName="SceneColor.VolumeCloudOpticalTemporal.ps.dxil" WithCulture="false" />
+      <EmbeddedResource Include="$(_ShaderDirectory)/SceneColor.VolumeCloudOpticalTemporalDetail.ps.dxil" LogicalName="SceneColor.VolumeCloudOpticalTemporalDetail.ps.dxil" WithCulture="false" />
       <EmbeddedResource Include="$(_ShaderDirectory)/SceneColor.VolumeForegroundOpticalTemporal.ps.dxil" LogicalName="SceneColor.VolumeForegroundOpticalTemporal.ps.dxil" WithCulture="false" />
+      <EmbeddedResource Include="$(_ShaderDirectory)/SceneColor.VolumeForegroundOpticalTemporalDetail.ps.dxil" LogicalName="SceneColor.VolumeForegroundOpticalTemporalDetail.ps.dxil" WithCulture="false" />
       <EmbeddedResource Include="$(_ShaderDirectory)/SceneColor.TemporalCloudTrace.ps.dxil" LogicalName="SceneColor.TemporalCloudTrace.ps.dxil" WithCulture="false" />
+      <EmbeddedResource Include="$(_ShaderDirectory)/SceneColor.TemporalCloudTraceDetail.ps.dxil" LogicalName="SceneColor.TemporalCloudTraceDetail.ps.dxil" WithCulture="false" />
       <EmbeddedResource Include="$(_ShaderDirectory)/SceneColor.TemporalCloudTraceGround.ps.dxil" LogicalName="SceneColor.TemporalCloudTraceGround.ps.dxil" WithCulture="false" />
+      <EmbeddedResource Include="$(_ShaderDirectory)/SceneColor.TemporalCloudTraceGroundDetail.ps.dxil" LogicalName="SceneColor.TemporalCloudTraceGroundDetail.ps.dxil" WithCulture="false" />
       <EmbeddedResource Include="$(_ShaderDirectory)/SceneColor.TemporalCloudResolve.ps.dxil" LogicalName="SceneColor.TemporalCloudResolve.ps.dxil" WithCulture="false" />
       <EmbeddedResource Include="$(_ShaderDirectory)/CloudColumns.cs.dxil" LogicalName="CloudColumns.cs.dxil" WithCulture="false" />
       <EmbeddedResource Include="$(_ShaderDirectory)/CloudBulges.cs.dxil" LogicalName="CloudBulges.cs.dxil" WithCulture="false" />

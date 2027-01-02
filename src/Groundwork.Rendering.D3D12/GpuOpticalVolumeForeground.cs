@@ -39,8 +39,8 @@ internal sealed unsafe partial class GpuDevice
             _recordingReducedClouds = RequestsReducedClouds(sky) &&
                 TryPrepareReducedClouds(target.Width, target.Height, foreground: true);
             _recordingTemporalClouds = RequestsTemporalClouds(sky) &&
-                TryPrepareTemporalClouds(target.Width, target.Height, foreground: true);
-            if (layered && !_recordingTemporalClouds && !TryPrepareLayeredClouds(foreground: true)) return false;
+                TryPrepareTemporalClouds(target.Width, target.Height, foreground: true, HasCloudDetail(sky));
+            if (layered && !_recordingTemporalClouds && !TryPrepareLayeredClouds(foreground: true, HasCloudDetail(sky))) return false;
             if (!_recordingReducedClouds && !layered) PrepareForegroundPipeline();
             EnsureSkyPipeline();
             return _volumeOpticalMapped != null && _opticalPipelinesAvailable;
