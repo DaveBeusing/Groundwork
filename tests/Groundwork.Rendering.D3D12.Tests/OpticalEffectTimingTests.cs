@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using System.Numerics;
 using System.Text.Json;
 using Groundwork.Rendering.Optics;
@@ -9,7 +10,8 @@ public sealed partial class PresentationSmokeTests
     private static readonly JsonSerializerOptions OpticalTimingJson = new() { WriteIndented = true };
 
     private sealed record OpticalEffect(string Name, RenderSky Sky, bool KeepsHistory = false, float Rain = 0, float Snow = 0, bool Water = false,
-        bool SimpleWater = false, bool SunnyWater = false, bool SeabedLight = false, bool Spray = false, bool Ground = false, bool Grain = false, bool Rock = false, bool Occlusion = false, bool Temporal = false, bool Shadow = false, Vector2? Smoke = null, int Smokes = 1, bool Textures = false, bool Lightning = false, bool Wet = false, bool NearLight = false, RenderImage? Image = null, bool Particles = false, bool Large = false, bool Engines = false);
+        bool SimpleWater = false, bool SunnyWater = false, bool SeabedLight = false, bool Spray = false, bool Ground = false, bool Grain = false, bool Rock = false, bool Occlusion = false, bool Temporal = false, bool Shadow = false, Vector2? Smoke = null, int Smokes = 1, bool Textures = false, bool Lightning = false, bool Wet = false, bool NearLight = false, RenderImage? Image = null, bool Particles = false, bool Large = false, bool Engines = false,
+        bool Lamps = false);
 
     private sealed record OpticalEffectTiming(string View, string Effect, int Width, int Height, double MedianMicroseconds,
         double P95Microseconds, double MedianAboveAirMicroseconds, double[] Microseconds, SkyGpuCloudPasses MedianCloudPasses,
@@ -47,7 +49,7 @@ public sealed partial class PresentationSmokeTests
             Assert.AreEqual("warp", report.RootElement.GetProperty("adapterKind").GetString());
             var timings = report.RootElement.GetProperty("timings").EnumerateArray().ToArray();
             // Five globe views include temporal layers; closed ice, lake, grain and cliffs add four rows.
-            Assert.HasCount(44 + 5 * 4 + 4, timings);
+            Assert.HasCount(45 + 5 * 4 + 4, timings);
             foreach (var timing in timings)
             {
                 var effect = timing.GetProperty("Effect").GetString()!;
@@ -101,6 +103,7 @@ public sealed partial class PresentationSmokeTests
             RenderParticlePool[] pools = [new(), new()];
             var samples = effects.Select(_ => new List<SkyGpuTiming>()).ToArray();
             adapter = run.Renderer.ReadDiagnostics().Adapter;
+            ImmutableArray<RenderLamp> lamps = [];
             if (history == true) await CompileTemporalCloudPasses(run, View(effects[0]));
             // The first pass over all effects creates pipelines and targets.
             var first = new Dictionary<string, OffscreenFrame>();
@@ -112,6 +115,8 @@ public sealed partial class PresentationSmokeTests
                 if (effect.Ground || effect.SunnyWater) first.Add(effect.Name, drawn.Pixels);
                 // The same sea without a drop: waves do not spray over dry land.
                 if (effect.Spray) first.Add("no-spray", (await run.Draw(View(effect) with { Water = SprayingWater(camera, 1) })).Pixels);
+                if (effect.Name == "ground") lamps = LampsAboveGround(down, drawn.Pixels);
+                if (effect.Lamps) Assert.AreEqual((64, 0), (drawn.Snapshot.Lamps, drawn.Snapshot.DroppedLamps), "The image must show all lamps.");
             }
             if (first.Count > 0)
             {
@@ -123,6 +128,7 @@ public sealed partial class PresentationSmokeTests
                 AssertGrainCoversTheImage(first["ground-textures"], first["ground-textures-wet"]);
                 AssertChanges(first["clouds-reduced-water-sun"], first["clouds-reduced-water-seabed"], "seabed light");
                 AssertChanges(first["no-spray"], first["clouds-reduced-water-spray"], "spray");
+                AssertGrainCoversTheImage(first["ground"], first["ground-lamps"]);
             }
             run.Gpu.EnableSkyTimingForTests();
             var size = (0, 0);
@@ -164,7 +170,7 @@ public sealed partial class PresentationSmokeTests
             VolumeCamera Scene(OpticalEffect effect) => effect.Ground
                 ? down with { TerrainGrain = effect.Grain, TerrainRock = effect.Rock, GroundTextures = effect.Textures, AmbientOcclusion = effect.Occlusion ? FullOcclusion : null,
                     NearLight = effect.NearLight ? FullNearLight : null, CloudShadows = effect.Shadow ? new(1) : null,
-                    Rain = effect.Wet ? NaturalRain(down, 0) with { GroundWet = 1 } : null,
+                    Lamps = effect.Lamps ? lamps : [], Rain = effect.Wet ? NaturalRain(down, 0) with { GroundWet = 1 } : null,
                     // Clouds are drawn only when the sun of the sky lights the scene too.
                     Sunlight = effect.Shadow ? down.Sunlight!.Value with { Direction = effect.Sky.SunDirection } : down.Sunlight,
                     Sky = effect.Sky with { Forward = down.Forward, Up = down.Up } }
@@ -294,6 +300,32 @@ public sealed partial class PresentationSmokeTests
                 if (!without.ColorAt(x, y).SequenceEqual(with.ColorAt(x, y))) changed++;
             Console.WriteLine($"OPTICAL EFFECT {effect} changes {changed} of {without.Width * without.Height} pixels");
             Assert.IsGreaterThan(without.Width * without.Height / 200, changed, effect);
+        }
+
+        // 64 lamps spread over the image, each a little above the ground that it covers. Their light overlaps.
+        static ImmutableArray<RenderLamp> LampsAboveGround(VolumeCamera camera, OffscreenFrame ground)
+        {
+            const int edge = 8;
+            var eye = camera.View.Frame.ToLocal(camera.Position);
+            var vertical = MathF.Tan(camera.FieldOfView / 2);
+            var right = Vector3.Cross(camera.Forward, camera.Up) * (vertical * ground.Width / ground.Height);
+            var radial = Vector3.Normalize(new((float)camera.Position.X, (float)camera.Position.Y, (float)camera.Position.Z));
+            var places = new Vector3[edge * edge];
+            var lamps = ImmutableArray.CreateBuilder<RenderLamp>(edge * edge);
+            for (var index = 0; index < edge * edge; index++)
+            {
+                var (x, y) = ((index % edge + .5f) / edge, (index / edge + .5f) / edge);
+                var depth = ground.DepthAt((int)(x * ground.Width), (int)(y * ground.Height));
+                Assert.IsLessThan(1f, depth, "A lamp has no ground below it.");
+                var distance = camera.NearPlane * camera.FarPlane / (camera.FarPlane - depth * (camera.FarPlane - camera.NearPlane));
+                places[index] = eye + (camera.Forward + right * (2 * x - 1) + camera.Up * (vertical * (1 - 2 * y))) * distance;
+                var color = new Vector3(1 + index % 3, 1 + index / 3 % 3, 1 + index / 9 % 3) * (.01f * distance * distance);
+                lamps.Add(new(places[index] + radial * (.1f * distance), color, .35f * distance));
+            }
+            var reached = places.Average(place => lamps.Count(lamp => Vector3.Distance(lamp.Position, place) < lamp.RangeMeters));
+            Console.WriteLine($"OPTICAL EFFECT LAMPS: {lamps.Count}; each place on the ground lies in the range of {reached:0.0}");
+            Assert.IsGreaterThan(4d, reached);
+            return lamps.MoveToImmutable();
         }
 
         // Ground before the surface, or open sea in place of ice, would show the time of something else.
@@ -472,6 +504,7 @@ public sealed partial class PresentationSmokeTests
             new("ground-grain-shadow", layers, Ground: true, Grain: true, Shadow: true),
             new("ground-wet", air, Ground: true, Grain: true, Wet: true),
             new("ground-textures-wet", air, Ground: true, Grain: true, Textures: true, Wet: true),
+            new("ground-lamps", air, Ground: true, Lamps: true),
             new("layers-aurora-fog", layers with { Aurora = natural.Aurora, GroundFog = VisibleGroundFog }),
             new("layers-temporal-aurora", WithTemporalClouds(layers with { Aurora = natural.Aurora }), KeepsHistory: true),
             new("layers-temporal-fog", WithTemporalClouds(layers with { GroundFog = VisibleGroundFog }), KeepsHistory: true),
