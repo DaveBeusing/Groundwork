@@ -331,8 +331,8 @@ VolumePixelOutput PSPropVolume(VolumeVertex input)
             // PropSkyLight.cs is the CPU reference.
             more /= sum;
             float3 ambient = lerp(input.Ground.rgb, SunAmbient.rgb, 0.5 + 0.5 * more.y);
-            float shared = range > 0 ? 0.6 * front : input.Ground.a;
-            float3 through = shared + 0.4 * front + float3(0.48, 0.52, 0.20) * ((1 - shared) * saturate(more.x * lightFit));
+            float common = range > 0 ? 0.6 * front : input.Ground.a;
+            float3 through = common + 0.4 * front + float3(0.48, 0.52, 0.20) * ((1 - common) * saturate(more.x * lightFit));
             output.Color.rgb *= ambient + direct * lerp(front.xxx, through, 1 - (1 - more.z) * output.Color.a);
             output.Color.a = 1;
         }
