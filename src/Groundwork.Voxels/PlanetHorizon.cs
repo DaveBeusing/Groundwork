@@ -13,7 +13,9 @@ public sealed class PlanetHorizon
     internal const int Edge = 16;
     private const int Side = Edge + 1;
     private const int Samples = Side + 2;
-    private const int RimTriangles = 4 * Edge * 2;
+    private const int PatchTriangles = 2 * Edge * Edge;
+    // Patches that share a side differ by at most this many levels.
+    private const int MostSteps = 1;
     // Wider patches could miss a whole mountain between their points.
     private const int CoarsestLevel = 3;
     internal const int MostPatches = 4096;
@@ -82,11 +84,21 @@ public sealed class PlanetHorizon
         internal long Used;
     }
 
-    // A patch as one window shows it. The share is that of the wider patch below it in its shape. Highest and error hold for both.
-    private sealed record Shown(Key Key, Patch Patch, Shown? Wider, double Share, double Highest, double Error)
+    private enum State { Absent, Divided, Drawn }
+
+    // A patch as one window shows it. The share is that of the wider patch below it in its shape. Highest holds for both.
+    private sealed class Shown(Key key, Patch patch, Shown? wider, double share)
     {
+        internal readonly Key Key = key;
+        internal readonly Patch Patch = patch;
+        internal readonly Shown? Wider = wider;
+        internal readonly double Share = share, Highest = share > 0 ? Math.Max(patch.Highest, wider!.Highest) : patch.Highest;
+        internal State State;
         internal Vector3[]? Positions, Normals;
     }
+
+    // A point of the grid on the surface of the cube. Patches of all levels and sides that meet there have the same one.
+    private readonly record struct Place(int X, int Y, int Z);
 
     private double Width(int level) => _radius * (Math.PI / 2) / (1 << level);
 
@@ -101,6 +113,7 @@ public sealed class PlanetHorizon
         var up = (X: x / length, Y: y / length, Z: z / length);
         // Every error limit is a fixed factor above the finest, so the choice does not depend on earlier windows.
         var chosen = new List<Shown>();
+        var shownAt = new Dictionary<Key, Shown?>();
         var limit = FinestError;
         while (!Fits() && limit <= 1)
             limit *= ErrorStep;
@@ -116,23 +129,66 @@ public sealed class PlanetHorizon
             Fits();
         }
 
-        var triangles = new List<VolumeTriangle>(Math.Min(budget, chosen.Count * (2 * Edge * Edge + RimTriangles)));
+        var triangles = new List<VolumeTriangle>(Math.Min(budget, chosen.Count * PatchTriangles));
         var hidden = new bool[Side * Side];
         var vertices = new VolumeVertex[Side * Side];
+        // Patches that meet share their vertices to the last bit.
+        var shared = new Dictionary<Place, VolumeVertex>();
         foreach (var shown in chosen)
         {
             token.ThrowIfCancellationRequested();
             Add(shown);
         }
         Forget(use);
-        return triangles.Count <= budget ? [.. triangles] : [];
+        return chosen.Count * (long)PatchTriangles <= budget ? [.. triangles] : [];
 
         bool Fits()
         {
             chosen.Clear();
+            shownAt.Clear();
             for (var face = 0; face < 6; face++)
                 Choose(new(face, 0, 0, 0), null, 0);
-            return chosen.Count * (long)(2 * Edge * Edge + RimTriangles) <= budget;
+            // A patch too wide for its neighbour is divided too, and its parts keep its shape.
+            for (var index = 0; index < chosen.Count; index++)
+                for (var side = 0; side < 4 && chosen[index].State == State.Drawn; side++)
+                    while (Beside(chosen[index].Key, side) is { } wide && chosen[index].Key.Level - wide.Key.Level > MostSteps)
+                    {
+                        wide.State = State.Divided;
+                        Split(wide.Key, wide, 1);
+                    }
+            chosen.RemoveAll(static shown => shown.State != State.Drawn);
+            return chosen.Count * (long)PatchTriangles <= budget;
+        }
+
+        // The patch drawn across one side, or none.
+        Shown? Beside(Key key, int side)
+        {
+            Span<Key> around = stackalloc Key[4];
+            var (column, row) = Middle(side);
+            foreach (var other in around[..Around(At(key, column, row), key.Level, around)])
+                if (other != key)
+                    return Find(other) is { State: State.Drawn } shown ? shown : null;
+            return null;
+        }
+
+        // The patch itself or the one it is a part of.
+        Shown? Find(Key key)
+        {
+            for (; ; key = new(key.Face, key.Level - 1, key.I >> 1, key.J >> 1))
+                if (shownAt.TryGetValue(key, out var shown) || key.Level == 0)
+                    return shown;
+        }
+
+        // The part of the wider shape at a place where several patches meet. All of them must take the same, which is the largest.
+        // A patch that is not divided to this level has the wider shape as a whole.
+        float Share(Key key, int column, int row)
+        {
+            Span<Key> around = stackalloc Key[4];
+            double share = 0;
+            foreach (var other in around[..Around(At(key, column, row), key.Level, around)])
+                if (Find(other) is { } shown)
+                    share = Math.Max(share, shown.Key.Level == key.Level ? shown.Share : shown.State == State.Drawn ? 1 : 0);
+            return (float)share;
         }
 
         void Choose(Key key, Shown? wider, double share)
@@ -140,7 +196,10 @@ public sealed class PlanetHorizon
             token.ThrowIfCancellationRequested();
             // Most of the planet lies behind its curve, whatever stands there. Its ground is not computed.
             if (Hides(key))
+            {
+                shownAt[key] = null;
                 return;
+            }
             if (key.Level < CoarsestLevel)
             {
                 Split(key, null, 0);
@@ -149,18 +208,23 @@ public sealed class PlanetHorizon
             var patch = Read(key);
             Volatile.Write(ref patch.Used, use);
             var distance = Distance(patch);
-            var shown = share > 0 && wider is not null
-                ? new Shown(key, patch, wider, share, Math.Max(patch.Highest, wider.Highest), Math.Max(patch.Error, wider.Error))
-                : new Shown(key, patch, null, 0, patch.Highest, patch.Error);
+            var shown = new Shown(key, patch, wider, share);
+            shownAt[key] = shown;
             if (_hasSea && shown.Highest < -SeaMargin || !Rises(distance - patch.Reach, shown.Highest) || Covered(patch))
                 return;
             var near = Math.Max(inner, distance - patch.Reach);
             var need = Math.Max(Width(key.Level) / near, patch.Error / (limit * near));
             // While a wider patch keeps a part in this one, it keeps at least that part in those below.
             if (key.Level < _deepest && need > 1)
+            {
+                shown.State = State.Divided;
                 Split(key, shown, Math.Max(share, Math.Min(1, (Blend - need) / (Blend - 1))));
+            }
             else
+            {
+                shown.State = State.Drawn;
                 chosen.Add(shown);
+            }
         }
 
         void Split(Key key, Shown? shown, double share)
@@ -231,82 +295,130 @@ public sealed class PlanetHorizon
                 hidden[index] = Across(px, py, pz) < inner;
                 vertices[index] = new(new((float)(px - origin.X), (float)(py - origin.Y), (float)(pz - origin.Z)), normals[index], patch.Materials[index]);
             }
+            Span<int> steps = stackalloc int[4];
+            for (var side = 0; side < 4; side++)
+            {
+                steps[side] = Beside(shown.Key, side) is { } beside ? 1 << Math.Max(0, shown.Key.Level - beside.Key.Level) : 1;
+                for (var index = 0; index < Edge; index++)
+                {
+                    var (column, row) = side switch { 0 => (index, 0), 1 => (Edge, index), 2 => (Edge - index, Edge), _ => (0, Edge - index) };
+                    ref var vertex = ref vertices[row * Side + column];
+                    var place = At(shown.Key, column, row);
+                    if (!shared.TryAdd(place, vertex))
+                        vertex = shared[place];
+                }
+            }
             for (var row = 0; row < Edge; row++)
             for (var column = 0; column < Edge; column++)
             {
-                var first = row * Side + column;
-                // Cells at the edge of the sheet lie partly below it, so that no gap opens between the two.
-                if (hidden[first] && hidden[first + 1] && hidden[first + Side] && hidden[first + Side + 1])
-                    continue;
-                var (a, b, c, d) = (vertices[first], vertices[first + 1], vertices[first + Side + 1], vertices[first + Side]);
+                var (a, b, c, d) = (Corner(column, row, steps), Corner(column + 1, row, steps), Corner(column + 1, row + 1, steps), Corner(column, row + 1, steps));
                 // The diagonal stays the same while the shape changes, or the ground would jump between the corners.
                 if (patch.Second[row * Edge + column])
                     (a, b, c, d) = (b, c, d, a);
-                triangles.Add(new(a, b, c));
-                triangles.Add(new(a, c, d));
-            }
-            // A strip hangs down from every edge and closes the gap to a neighbour of another level.
-            var depth = (float)(2 * (shown.Error + limit * Math.Max(inner, Distance(patch) + patch.Reach)) + 1);
-            for (var step = 0; step < Edge; step++)
-            {
-                Strip(step + 1, step);
-                Strip(Edge * Side + step, Edge * Side + step + 1);
-                Strip(step * Side, (step + 1) * Side);
-                Strip((step + 1) * Side + Edge, step * Side + Edge);
+                Triangle(a, b, c);
+                Triangle(a, c, d);
             }
 
-            void Strip(int a, int b)
+            void Triangle(int a, int b, int c)
             {
-                if (hidden[a] && hidden[b])
-                    return;
-                var (c, d) = (vertices[a], vertices[b]);
-                var down = new Vector3((float)patch.X, (float)patch.Y, (float)patch.Z) * (float)(-depth / _radius);
-                Quad(c, d, new(d.Position + down, d.Normal, d.Material), new(c.Position + down, c.Normal, c.Material));
+                // Triangles at the edge of the sheet lie partly below it, so that no gap opens between the two.
+                if (a != b && b != c && c != a && !(hidden[a] && hidden[b] && hidden[c]))
+                    triangles.Add(new(vertices[a], vertices[b], vertices[c]));
             }
         }
 
-        void Quad(in VolumeVertex a, in VolumeVertex b, in VolumeVertex c, in VolumeVertex d)
+        // The patch on its way to the wider one. All corners move straight to their places on the triangles of the other.
+        (Vector3[] Positions, Vector3[] Normals) Shape(Shown shown)
         {
-            if (Vector3.DistanceSquared(a.Position, c.Position) <= Vector3.DistanceSquared(b.Position, d.Position))
+            var (patch, key) = (shown.Patch, shown.Key);
+            if (shown.Wider is not { } wider)
+                return (patch.Positions, patch.Normals);
+            if (shown is { Positions: { } known, Normals: { } also })
+                return (known, also);
+            Span<float> sides = stackalloc float[4], corners = stackalloc float[4];
+            var any = (float)shown.Share;
+            for (var side = 0; side < 4; side++)
             {
-                triangles.Add(new(a, b, c));
-                triangles.Add(new(a, c, d));
+                var (column, row) = Middle(side);
+                sides[side] = Share(key, column, row);
+                corners[side] = Share(key, (side & 1) * Edge, (side >> 1) * Edge);
+                any = Math.Max(any, Math.Max(sides[side], corners[side]));
             }
-            else
+            if (any == 0)
+                return (shown.Positions, shown.Normals) = (patch.Positions, patch.Normals);
+            var (places, slopes) = Shape(wider);
+            var (from, to) = (wider.Patch.Anchor, patch.Anchor);
+            var move = new Vector3(from.X - to.X, from.Y - to.Y, from.Z - to.Z);
+            var positions = new Vector3[Side * Side];
+            var normals = new Vector3[Side * Side];
+            for (var row = 0; row < Side; row++)
+            for (var column = 0; column < Side; column++)
             {
-                triangles.Add(new(a, b, d));
-                triangles.Add(new(b, c, d));
+                var index = row * Side + column;
+                int x = (key.I & 1) * Edge + column, y = (key.J & 1) * Edge + row;
+                // The two corners of the wider grid with this one in the middle between them. Inside of a cell they lie on its diagonal.
+                var (first, last) = (y / 2 * Side + x / 2, (y + 1) / 2 * Side + (x + 1) / 2);
+                if ((x & y & 1) != 0 && wider.Patch.Second[y / 2 * Edge + x / 2])
+                    (first, last) = (first + 1, last - 1);
+                var (left, right, low, high) = (column == 0, column == Edge, row == 0, row == Edge);
+                var share = (left || right) && (low || high) ? corners[(right ? 1 : 0) + (high ? 2 : 0)]
+                    : low ? sides[0] : right ? sides[1] : high ? sides[2] : left ? sides[3] : (float)shown.Share;
+                positions[index] = Vector3.Lerp(patch.Positions[index], (places[first] + places[last]) / 2 + move, share);
+                normals[index] = Vector3.Normalize(Vector3.Lerp(patch.Normals[index], Vector3.Normalize(slopes[first] + slopes[last]), share));
             }
+            return (shown.Positions, shown.Normals) = (positions, normals);
         }
     }
 
-    // The patch on its way to the wider one. All corners move straight to their places on the triangles of the other.
-    private static (Vector3[] Positions, Vector3[] Normals) Shape(Shown shown)
+    // Sides run around the patch from its first corner, against the clock.
+    private static (int Column, int Row) Middle(int side) => side switch { 0 => (Edge / 2, 0), 1 => (Edge, Edge / 2), 2 => (Edge / 2, Edge), _ => (0, Edge / 2) };
+
+    // A side beside a wider patch keeps only the vertices that the other has. The rest move to the next one before them, around the patch.
+    private static int Corner(int column, int row, ReadOnlySpan<int> steps)
     {
-        var patch = shown.Patch;
-        if (shown is not { Share: > 0, Wider: { } wider })
-            return (patch.Positions, patch.Normals);
-        if (shown is { Positions: { } known, Normals: { } also })
-            return (known, also);
-        var (places, slopes) = Shape(wider);
-        var (from, to) = (wider.Patch.Anchor, patch.Anchor);
-        var move = new Vector3(from.X - to.X, from.Y - to.Y, from.Z - to.Z);
-        var share = (float)shown.Share;
-        var positions = new Vector3[Side * Side];
-        var normals = new Vector3[Side * Side];
-        for (var row = 0; row < Side; row++)
-        for (var column = 0; column < Side; column++)
+        if (row == 0)
+            column -= column % steps[0];
+        else if (row == Edge)
+            column += (Edge - column) % steps[2];
+        if (column == Edge)
+            row -= row % steps[1];
+        else if (column == 0)
+            row += (Edge - row) % steps[3];
+        return row * Side + column;
+    }
+
+    private Place At(Key key, int column, int row)
+    {
+        var (scale, most) = (2 << _deepest - key.Level, Edge << _deepest);
+        int u = (key.I * Edge + column) * scale - most, v = (key.J * Edge + row) * scale - most;
+        return key.Face switch
         {
-            var index = row * Side + column;
-            int x = (shown.Key.I & 1) * Edge + column, y = (shown.Key.J & 1) * Edge + row;
-            // The two corners of the wider grid with this one in the middle between them. Inside of a cell they lie on its diagonal.
-            var (first, last) = (y / 2 * Side + x / 2, (y + 1) / 2 * Side + (x + 1) / 2);
-            if ((x & y & 1) != 0 && wider.Patch.Second[y / 2 * Edge + x / 2])
-                (first, last) = (first + 1, last - 1);
-            positions[index] = Vector3.Lerp(patch.Positions[index], (places[first] + places[last]) / 2 + move, share);
-            normals[index] = Vector3.Normalize(Vector3.Lerp(patch.Normals[index], Vector3.Normalize(slopes[first] + slopes[last]), share));
+            0 => new(most, u, v), 1 => new(-most, v, u), 2 => new(v, most, u), 3 => new(u, -most, v), 4 => new(u, v, most), _ => new(v, u, -most),
+        };
+    }
+
+    // The patches of one level that meet at a place: two at a side, up to four at a corner.
+    private int Around(Place place, int level, Span<Key> around)
+    {
+        var (most, count) = (Edge << _deepest, 0);
+        if (Math.Abs(place.X) == most)
+            count = Touch(place.X > 0 ? 0 : 1, place.X > 0 ? place.Y : place.Z, place.X > 0 ? place.Z : place.Y, count, around);
+        if (Math.Abs(place.Y) == most)
+            count = Touch(place.Y > 0 ? 2 : 3, place.Y > 0 ? place.Z : place.X, place.Y > 0 ? place.X : place.Z, count, around);
+        if (Math.Abs(place.Z) == most)
+            count = Touch(place.Z > 0 ? 4 : 5, place.Z > 0 ? place.X : place.Y, place.Z > 0 ? place.Y : place.X, count, around);
+        return count;
+
+        int Touch(int face, int u, int v, int count, Span<Key> around)
+        {
+            var width = 2 * Edge << _deepest - level;
+            (u, v) = (u + most, v + most);
+            for (var j = v % width == 0 ? v / width - 1 : v / width; j <= v / width; j++)
+            for (var i = u % width == 0 ? u / width - 1 : u / width; i <= u / width; i++)
+                if (i >= 0 && j >= 0 && i < 1 << level && j < 1 << level)
+                    around[count++] = new(face, level, i, j);
+            return count;
         }
-        return (shown.Positions, shown.Normals) = (positions, normals);
     }
 
     private Patch Read(Key key) => _patches.TryGetValue(key, out var patch) ? patch : _patches.GetOrAdd(key, Create(key));
