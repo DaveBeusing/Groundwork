@@ -48,7 +48,8 @@ A camera that rises from 2 to 3000 metres in steps of 0.1 % sees no change above
 
 ## Limits
 
-- The proposed GPU limit is 0.2 ms in 1920x1080. It is not measured yet. `benchmarks/Measure-OpticalEffects.ps1`
+- The GPU limit is 0.2 ms in 1920x1080. On the reference laptop the pass takes 62 µs by day and 33 µs at night from
+  the air, and 99 and 67 µs above ground that fills the image. `benchmarks/Measure-OpticalEffects.ps1`
   reports the pass as `hazeUs` in the rows `air-haze` and `ground-haze`.
 - Mountains cast no shadow into the air. Only the planet does.
 - The distance fog of the scene stays separate. A host that turns haze on has to turn off a fog that stands for the same air.
