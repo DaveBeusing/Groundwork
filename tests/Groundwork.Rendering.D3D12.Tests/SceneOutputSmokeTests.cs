@@ -292,6 +292,102 @@ public sealed class SceneOutputSmokeTests
         return (radiance, through);
     }
 
+    [TestMethod]
+    public void SceneOutputSmokeOfFewRaysLooksLikeOneRayForEachPixel()
+    {
+        // In front of a bright wall and partly through it.
+        const int width = 1080, height = 720, stride = 3;
+        var light = s_light;
+        foreach (var distance in new[] { 3f, 4 })
+        {
+            SmokeConstants[] clouds = [SmokeVolume.Prepare(new RenderSmoke(new(-0.4f, 0.1f, -distance), 0.8f, 3, 10, 5))];
+            var shades = Shades(clouds, light.Direction);
+            var image = Image(clouds, light, width, height, Ray, Wall);
+            var errors = new List<float>();
+            for (var y = 0; y < height; y += stride)
+            for (var x = 0; x < width; x += stride)
+            {
+                var direction = Ray(x + 0.5f, y + 0.5f);
+                var (radiance, through) = SmokeVolume.Integrate(clouds, shades, light, direction, Wall(x, y, direction), fine: 2);
+                if (through == 1)
+                    continue;
+                var (fewer, passed) = image[y * width + x];
+                var behind = new Vector3(Wall(x, y, direction) < 100 ? 0.75f : 0);
+                var error = Vector3.Abs(255 * (GpuDevice.EncodeSceneColor(radiance + through * behind, 1) - GpuDevice.EncodeSceneColor(fewer + passed * behind, 1)));
+                errors.Add(MathF.Max(error.X, MathF.Max(error.Y, error.Z)));
+            }
+            errors.Sort();
+            Console.WriteLine($"SMOKE few rays at {distance} m: {errors.Count} pixels, mean {errors.Average():F2}, 99 % below {errors[errors.Count * 99 / 100]:F1}, worst {errors[^1]:F1} of 255");
+            Assert.IsGreaterThan(1000, errors.Count);
+            Assert.IsLessThan(2f, errors.Average());
+            Assert.IsLessThan(12f, errors[errors.Count * 99 / 100]);
+        }
+
+        static Vector3 Ray(float x, float y) =>
+            Vector3.Normalize(new((x / width * 2 - 1) * 0.5463f * width / height, (1 - y / height * 2) * 0.5463f, -1));
+
+        static float Wall(int x, int y, Vector3 direction) => Ray(x + 0.5f, y + 0.5f) is var own && MathF.Abs(own.X / own.Z) < 0.4f && MathF.Abs(own.Y / own.Z) < 0.25f
+            ? 4 / -direction.Z : 1e30f;
+    }
+
+    /// <summary>The image of Smoke.hlsl: one ray for each block of four pixels, and an own ray where the blocks around end somewhere else.</summary>
+    /// <param name="ray">Direction through a place in pixels.</param>
+    /// <param name="limit">Distance to the scene at a pixel along a direction.</param>
+    internal static (Vector3 Radiance, float Through)[] Image(SmokeConstants[] clouds, SmokeLight light, int width, int height,
+        Func<float, float, Vector3> ray, Func<int, int, Vector3, float> limit)
+    {
+        ReadOnlySpan<float> order = [0.125f, 0.625f, 0.875f, 0.375f];
+        var shades = Shades(clouds, light.Direction);
+        var (columns, rows) = ((width + 1) / 2, (height + 1) / 2);
+        var traced = new (Vector4 Light, float First, float Whole, float Before)[columns * rows];
+        for (var y = 0; y < rows; y++)
+        for (var x = 0; x < columns; x++)
+        {
+            var direction = ray(2 * x + 1, 2 * y + 1);
+            var (near, far) = (float.MaxValue, 0f);
+            for (var corner = 0; corner < 4; corner++)
+            {
+                var end = limit(Math.Min(2 * x + (corner & 1), width - 1), Math.Min(2 * y + (corner >> 1), height - 1), direction);
+                (near, far) = (MathF.Min(near, end), MathF.Max(far, end));
+            }
+            var chosen = ((x + y) & 1) != 0 ? far : near;
+            var (first, last) = (float.MaxValue, 0f);
+            foreach (ref readonly var cloud in clouds.AsSpan())
+                if (SmokeVolume.Cross(cloud, Vector3.Zero, direction, float.MaxValue) is var (from, to) && to > from)
+                    (first, last) = (MathF.Min(first, from), MathF.Max(last, to));
+            if (last <= first)
+            {
+                traced[y * columns + x].Light = Vector4.UnitW;
+                continue;
+            }
+            var (radiance, through) = SmokeVolume.Integrate(clouds, shades, light, direction, chosen, order[(x & 1) + 2 * (y & 1)]);
+            traced[y * columns + x] = (new(radiance, through), first, last - first, Math.Clamp(chosen - first, 0, last - first));
+        }
+        var result = new (Vector3, float)[width * height];
+        for (var y = 0; y < height; y++)
+        for (var x = 0; x < width; x++)
+        {
+            var direction = ray(x + 0.5f, y + 0.5f);
+            var end = limit(x, y, direction);
+            var (left, top) = ((int)MathF.Floor(x / 2f - 0.25f), (int)MathF.Floor(y / 2f - 0.25f));
+            var (right, down) = (x / 2f - 0.25f - left, y / 2f - 0.25f - top);
+            var (sum, weights, covered) = (Vector4.Zero, 0f, 0f);
+            for (var side = 0; side < 4; side++)
+            {
+                var block = traced[Math.Clamp(top + (side >> 1), 0, rows - 1) * columns + Math.Clamp(left + (side & 1), 0, columns - 1)];
+                covered += block.Whole;
+                if (MathF.Abs(Math.Clamp(end - block.First, 0, block.Whole) - block.Before) > 0.05f * block.Whole)
+                    continue;
+                var weight = ((side & 1) == 0 ? 1 - right : right) * ((side >> 1) == 0 ? 1 - down : down);
+                (sum, weights) = (sum + weight * block.Light, weights + weight);
+            }
+            result[y * width + x] = covered == 0 ? (Vector3.Zero, 1)
+                : weights < 0.3f ? SmokeVolume.Integrate(clouds, shades, light, direction, end, order[(x & 1) + 2 * (y & 1)])
+                : (new Vector3(sum.X, sum.Y, sum.Z) / weights, sum.W / weights);
+        }
+        return result;
+    }
+
     internal static SmokeShade[][] Shades(SmokeConstants[] clouds, Vector3 sun) =>
         [.. Enumerable.Range(0, clouds.Length).Select(index => SmokeVolume.Shade(clouds, index, sun))];
 
@@ -337,7 +433,7 @@ public sealed partial class PresentationSmokeTests
         var puffImage = Compare("puff", puff);
         AssertSameImage(puffImage, Render(new([puff])));
         Compare("column", new RenderSmoke(new(0.3f, -0.9f, -3), 0.4f, 20, 5, 2) { Shape = SmokeShape.Column, RiseMeters = 1.8f, Albedo = new(0.9f, 0.5f, 0.3f) });
-        Compare("through the wall", puff with { Position = scene.World.Translation, RadiusMeters = 1.5f });
+        Compare("through the wall", puff with { Position = new(-0.4f, 0.1f, -4), RadiusMeters = 1.5f });
         Compare("around the camera", puff with { Position = new(0.1f, -0.1f, -0.2f), RadiusMeters = 3, Thickness = 5 });
         Compare("behind the far plane", puff with { Position = new(60, 40, -400), RadiusMeters = 120 });
         RenderSmoke dark = puff with { Position = new(0.1f, 0.2f, -3.3f), Seed = 11, Albedo = new(0.15f) };
@@ -378,18 +474,18 @@ public sealed partial class PresentationSmokeTests
             Assert.HasCount(list.Length, clouds);
             var sun = scene.Sunlight!.Value;
             var light = new SmokeLight(sun.Direction, sun.Direct, sun.Ambient, sun.EyeRangeMeters, -Vector3.UnitZ, scene.Fog);
-            var shades = SceneOutputSmokeTests.Shades(clouds, sun.Direction);
-            var errors = new List<float>();
             var tangent = MathF.Tan(scene.VerticalFieldOfView / 2);
+            var reference = SceneOutputSmokeTests.Image(clouds, light, width, height,
+                (x, y) => Vector3.Normalize(new((x / width * 2 - 1) * tangent * width / height, (1 - y / height * 2) * tangent, -1)),
+                (x, y, direction) => plain.DepthAt(x, y) is var depth && depth < 1
+                    ? scene.NearPlane * scene.FarPlane / (scene.FarPlane - depth * (scene.FarPlane - scene.NearPlane)) / -direction.Z : 1e30f);
+            var errors = new List<float>();
             for (var y = 0; y < height; y++)
             for (var x = 0; x < width; x++)
             {
-                var depth = plain.DepthAt(x, y);
-                Assert.AreEqual(depth, image.DepthAt(x, y));
+                Assert.AreEqual(plain.DepthAt(x, y), image.DepthAt(x, y));
                 Assert.AreEqual(plain.ColorAt(x, y)[3], image.ColorAt(x, y)[3]);
-                var direction = Vector3.Normalize(new(((x + 0.5f) / width * 2 - 1) * tangent * width / height, (1 - (y + 0.5f) / height * 2) * tangent, -1));
-                var limit = depth < 1 ? scene.NearPlane * scene.FarPlane / (scene.FarPlane - depth * (scene.FarPlane - scene.NearPlane)) / -direction.Z : 1e30f;
-                var (radiance, through) = SmokeVolume.Integrate(clouds, shades, light, direction, limit, fine: 2);
+                var (radiance, through) = reference[y * width + x];
                 if (through == 1)
                     continue;
                 var behind = plain.ColorAt(x, y);
@@ -400,9 +496,9 @@ public sealed partial class PresentationSmokeTests
             errors.Sort();
             Console.WriteLine($"SMOKE {name}: {errors.Count} pixels, mean {errors.Average():F2}, 99 % below {errors[errors.Count * 99 / 100]:F1}, worst {errors[^1]:F1} of 255");
             Assert.IsGreaterThan(200, errors.Count, name);
-            // One ray for four pixels, so single pixels may differ.
-            Assert.IsLessThan(2f, errors.Average(), name);
-            Assert.IsLessThan(12f, errors[errors.Count * 99 / 100], name);
+            // The reference has one ray for four pixels too. SceneOutputSmokeOfFewRaysLooksLikeOneRayForEachPixel checks that step.
+            Assert.IsLessThan(1f, errors.Average(), name);
+            Assert.IsLessThan(4f, errors[errors.Count * 99 / 100], name);
             return image;
         }
 
