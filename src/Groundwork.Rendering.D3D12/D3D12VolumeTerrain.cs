@@ -355,7 +355,8 @@ public sealed partial class D3D12Renderer
     /// <param name="distantIncluded">True when the staged geometry draws the sheet. The sheet is left out when it
     /// surrounds another window, its color is refused, or the generation's remaining credits cannot hold it with
     /// the same appearance as the near terrain. Near terrain is then staged exactly as without the sheet.</param>
-    /// <remarks>Unqualified opt-in preview. The sheet is drawing data only: collision, publication, fine coverage
+    /// <remarks>Unqualified opt-in preview. A sheet with its own surface, see <see cref="PlanetDistantTerrain.WithSurface"/>, keeps
+    /// those colors, and the color policy is not asked for it. The sheet is drawing data only: collision, publication, fine coverage
     /// and near-clearance proofs keep using the near meshes. Raise <see cref="VolumeCamera.FarPlane"/> to see it.</remarks>
     public MeshReplacementSubmissionResult TryStageVolumeTerrain(ulong generation, NorthGroundFogFootprint? groundFog,
         PlanetDistantTerrain distant, out bool distantIncluded)
@@ -768,7 +769,7 @@ public sealed partial class D3D12Renderer
             var vertex = next % VolumeTrianglesPerMesh * 3;
             if (known is not null && known.TryFind(next, ref run, out var packed, out var source))
                 CopyVolumeTriangle(mesh, triangle, packed, source * 3, batch, vertex, origin);
-            else if (!WriteVolumeTriangle(mesh, triangle, batch, vertex, origin, colorEvaluator))
+            else if (!WriteVolumeTriangle(mesh, triangleIndex - 1, batch, vertex, origin, colorEvaluator))
                 return false;
         }
         return true;
@@ -797,10 +798,12 @@ public sealed partial class D3D12Renderer
             packed.TerrainAppearance.Slice(source, 3).CopyTo(batch.Appearance.AsSpan(vertex));
     }
 
-    private static bool WriteVolumeTriangle(PlanetVolumeMesh mesh, in VolumeTriangle triangle, in VolumeBatch batch, int vertex,
+    private static bool WriteVolumeTriangle(PlanetVolumeMesh mesh, int place, in VolumeBatch batch, int vertex,
         PlanetLocalFrame origin, VolumeTerrainSurfaceEvaluator? colorEvaluator)
     {
         var (positions, indices, colors, normals, appearance) = batch;
+        ref readonly var triangle = ref mesh.Triangles[place];
+        var own = !mesh.Colors.IsEmpty;
         if (!WriteVertex(triangle.A, vertex) ||
             !WriteVertex(triangle.B, vertex + 1) ||
             !WriteVertex(triangle.C, vertex + 2))
@@ -823,6 +826,12 @@ public sealed partial class D3D12Renderer
             positions[index] = origin.ToLocal(position);
             indices[index] = (uint)index;
             normals[index] = PackedTerrainNormal.Encode(source.Normal);
+            if (own)
+            {
+                // Distant ground with its own surface. Terrain is always opaque, and the top byte is the strength of the fine structure.
+                colors[index] = mesh.Colors[3 * place + index - vertex];
+                return true;
+            }
             if (colorEvaluator is null)
             {
                 colors[index] = (source.Material % 3) switch

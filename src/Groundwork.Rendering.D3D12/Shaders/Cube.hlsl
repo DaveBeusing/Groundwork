@@ -2,6 +2,9 @@
 #include "PropsMaterial.hlsli"
 #else
 #include "DirectBrdf.hlsli"
+#if !defined(TERRAIN_PBR) && !defined(NO_GROUND_SNOW)
+#define TERRAIN_GROUND
+#endif
 cbuffer Frame : register(b0)
 {
     row_major float4x4 WorldViewProjection;
@@ -176,6 +179,7 @@ float3 SnowGroundColor(float3 color, float3 local, float3 normal) { return color
 #if !defined(TERRAIN_PBR)
 #include "TerrainGrain.hlsli"
 #include "TerrainCliffs.hlsli"
+#include "WetGround.hlsli"
 
 // Light of the sky above, of the ground below and through leaves. The class PropSkyLight is the CPU reference and explains
 // the steps and the packed constants.
@@ -202,10 +206,25 @@ float3 PropSkyLight(float3 normal, float leaf, float3 toLight, float3 direct, bo
     return ambient + direct * lerp(front, through, leaf);
 }
 
+// Three lanes hold the origin of the fine structure, which repeats after 256 m. With cliffs they hold the whole origin.
+float3 TerrainGrainOffset()
+{
+    float3 origin = float3(FogDepth.w, SunDirect.w, SunAmbient.w);
+    return origin - 256 * floor(origin / 256);
+}
+
 float4 Shade(VertexOutput input, float visibility, float4 albedo)
 {
     float4 color = Tint * input.Color * albedo;
     color.rgb = SnowGroundColor(color.rgb, input.Local, input.Normal);
+#if defined(TERRAIN_GROUND)
+    float wet = WetGroundWeight(input.Local, input.Normal);
+    // Derivatives run before every branch that depends on the pixel.
+    float3 wetAcross = ddx(input.Local);
+    float3 wetDown = ddy(input.Local);
+    [branch] if (wet > 0)
+        color.rgb = WetGroundColor(color.rgb, wet);
+#endif
     float sunlight = CloudSunlight(input.Local);
     visibility *= sunlight;
     // A color without separate sunlight holds it already.
@@ -232,6 +251,8 @@ float4 Shade(VertexOutput input, float visibility, float4 albedo)
             direct *= range * range / (range * range + squared);
         }
         float magnitude = dot(input.Normal, input.Normal);
+        // Normal with the fine structure of the ground, for the reflection of wet ground.
+        float3 detail = input.Normal;
         [branch] if (route > 2)
         {
             // Only untextured props set this lane to three or more. Their meshes have no normals, so the drawn triangle gives one.
@@ -263,7 +284,8 @@ float4 Shade(VertexOutput input, float visibility, float4 albedo)
             float footprint = sqrt(max(dot(across, across), dot(down, down)));
             [branch] if (cliffs)
                 ApplyTerrainCliffs(origin + input.Local, Tint.w, footprint, input.Color.a, color.rgb, normal);
-            ApplyTerrainGrain(input.Local, origin - 256 * floor(origin / 256), footprint, input.Color.a, rock, color.rgb, normal);
+            ApplyTerrainGrain(input.Local, TerrainGrainOffset(), footprint, input.Color.a, rock, color.rgb, normal);
+            detail = normal;
             color.a = 1;
             // A tilted grain normal must not collect sunlight on a face that points away from the sun.
             float facing = saturate(8 * dot(surface, toLight));
@@ -274,6 +296,12 @@ float4 Shade(VertexOutput input, float visibility, float4 albedo)
         else
             color.rgb *= SunAmbient.rgb;
         color.a = cliffs ? 1 : color.a;
+#if defined(TERRAIN_GROUND)
+        // The fine structure moves with the render origin through the same lanes. Without it the ground has no puddles.
+        [branch] if (wet > 0)
+            color.rgb = WetGroundLight(color.rgb, input.Local, TerrainGrainOffset(),
+                sqrt(max(dot(wetAcross, wetAcross), dot(wetDown, wetDown))), route > 1, input.Normal, detail, wet, toLight, direct * visibility);
+#endif
     }
     if (FogColorOpacity.a > 0.0)
     {
