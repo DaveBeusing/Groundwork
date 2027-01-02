@@ -81,6 +81,9 @@ public readonly record struct RenderScene(
     /// <summary>Optional darkening of corners, gaps and contact lines. Only the scene color output draws it.</summary>
     public RenderAmbientOcclusion? AmbientOcclusion { get; init; }
 
+    /// <summary>Optional clouds of smoke. Only the scene color output draws them.</summary>
+    public RenderSmokes? Smokes { get; init; }
+
     /// <summary>Optional shade of the cloud layers of the sky on terrain and props.</summary>
     public RenderCloudShadows? CloudShadows { get; init; }
 

@@ -15,7 +15,7 @@ internal readonly record struct GpuPassShape(
     bool SceneColor = false, bool AmbientOcclusion = false, int OutputWidth = 0, int OutputHeight = 0, bool Rain = false,
     bool Water = false, bool Underwater = false, bool CompositeOwnsOpaque = false,
     bool PropShadows = false, bool PropsReceiveShadows = false, bool UserInterface = false,
-    bool PresentedScene = false, bool Plumes = false, bool Particles = false);
+    bool PresentedScene = false, bool Plumes = false, bool Particles = false, bool Smoke = false);
 
 /// <summary>Portable declarations for the existing recorder. Native bindings stay with the queue owner.</summary>
 internal static class GpuPassPlan
@@ -30,7 +30,7 @@ internal static class GpuPassPlan
     internal static readonly RenderPassId Copy = new(8);
     internal static readonly RenderPassId Present = new(9);
     internal static readonly RenderPassId Readback = new(10);
-    internal const int LastPassId = 31;
+    internal const int LastPassId = 32;
     internal static readonly RenderPassId TransparentProps = new(11);
     internal static readonly RenderPassId DepthClear = new(12);
     internal static readonly RenderPassId OpaqueWithSky = new(13);
@@ -52,6 +52,7 @@ internal static class GpuPassPlan
     internal static readonly RenderPassId ForegroundLegacyAmbientOcclusionApply = new(29);
     internal static readonly RenderPassId Plumes = new(30);
     internal static readonly RenderPassId Particles = new(31);
+    internal static readonly RenderPassId Smoke = new(32);
     private static readonly RenderSubresourceRange Whole = new(0, 1);
     private static readonly RenderResourceId Color = new(1, 1);
     private static readonly RenderResourceId Depth = new(2, 1);
@@ -90,7 +91,7 @@ internal static class GpuPassPlan
             shape.PreserveColor && (!shape.Present || !shape.Scene || shape.FollowOn || shape.Props ||
                 shape.Sky && !shape.SkyReplacesColorClear) ||
             shape.SceneColor && (shape.Optical && !shape.VolumeOptical && !shape.ForegroundWorld || shape.PreserveColor || shape.SkyReplacesColorClear) ||
-            (shape.Rain || shape.Water || shape.Underwater || shape.AmbientOcclusion || shape.Plumes || shape.Particles) && (!shape.SceneColor || !shape.Scene) || shape.Water && shape.Underwater ||
+            (shape.Rain || shape.Water || shape.Underwater || shape.AmbientOcclusion || shape.Plumes || shape.Particles || shape.Smoke) && (!shape.SceneColor || !shape.Scene) || shape.Water && shape.Underwater ||
             shape.UserInterface && shape.PreserveColor ||
             shape.PresentedScene && (!shape.SceneColor || shape.Scene || shape.Sky || shape.SkyInitializesColor) ||
             shape.VolumeOptical && (!shape.Optical || !shape.Scene) ||
@@ -146,7 +147,7 @@ internal static class GpuPassPlan
         // The image of a presented scene needs no depth. A readback still copies it.
         if (!shape.PresentedScene || shape.Readback)
             resources.Add(Import(Depth, RenderResourceFormat.Depth32Float, extent,
-                RenderResourceUsage.DepthAttachment | (shape.Optical || shape.Water || shape.Underwater || shape.AmbientOcclusion || shape.Plumes || shape.Particles ? RenderResourceUsage.ShaderRead : RenderResourceUsage.None) |
+                RenderResourceUsage.DepthAttachment | (shape.Optical || shape.Water || shape.Underwater || shape.AmbientOcclusion || shape.Plumes || shape.Particles || shape.Smoke ? RenderResourceUsage.ShaderRead : RenderResourceUsage.None) |
                     (shape.Readback ? RenderResourceUsage.CopySource : RenderResourceUsage.None),
                 RenderResourceState.DepthWrite, initialized: shape.PresentedScene));
         if (shape.GeometryBytes > 0)
@@ -310,6 +311,14 @@ internal static class GpuPassPlan
         if (shape.Particles)
             Add(Particles, [Input(Depth, RenderResourceState.ShaderRead)],
                 [Output(SceneColor, RenderResourceState.ColorAttachment, RenderLoadAction.Load)]);
+        // The march ends at the depth of the scene, and the sun reaches the smoke through the shadow maps.
+        if (shape.Smoke)
+        {
+            var inputs = ImmutableArray.Create(Input(Depth, RenderResourceState.ShaderRead));
+            if (near != ShadowPassKind.Disabled) inputs = inputs.Add(Input(NearMap, RenderResourceState.ShaderRead));
+            if (far != ShadowPassKind.Disabled) inputs = inputs.Add(Input(FarMap, RenderResourceState.ShaderRead));
+            Add(Smoke, inputs, [Output(SceneColor, RenderResourceState.ColorAttachment, RenderLoadAction.Load)]);
+        }
         if (shape.Rain)
             Add(Rain, [Input(Depth, RenderResourceState.DepthRead)],
                 [Output(SceneColor, RenderResourceState.ColorAttachment, RenderLoadAction.Load)]);
