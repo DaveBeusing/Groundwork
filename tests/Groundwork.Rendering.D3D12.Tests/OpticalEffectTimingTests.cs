@@ -109,7 +109,8 @@ public sealed partial class PresentationSmokeTests
                 AssertGrainCoversTheImage(first["ground-textures"], first["ground-textures-rock"]);
                 AssertGrainCoversTheImage(first["ground-textures"], first["ground-textures-scattered"]);
                 AssertGrainCoversTheImage(first["ground-textures"], first["ground-textures-deep"]);
-                AssertGrainCoversTheImage(first["ground-textures-scattered"], first["ground-textures-deep-scattered"]);
+                // No depth is left at the lines between pieces, so fewer pixels change than without pieces.
+                AssertGrainCoversTheImage(first["ground-textures-scattered"], first["ground-textures-deep-scattered"], .4);
                 AssertGrainCoversTheImage(first["ground-textures-small"], first["ground-textures-small-scattered"]);
                 AssertGrainCoversTheImage(first["ground-grain"], first["ground-wet"]);
                 AssertGrainCoversTheImage(first["ground-textures"], first["ground-textures-wet"]);
@@ -253,7 +254,7 @@ public sealed partial class PresentationSmokeTests
         }
 
         // Otherwise the row would show the time of plain ground.
-        static void AssertGrainCoversTheImage(OffscreenFrame plain, OffscreenFrame grain)
+        static void AssertGrainCoversTheImage(OffscreenFrame plain, OffscreenFrame grain, double share = .5)
         {
             int ground = 0, changed = 0;
             for (var y = 0; y < plain.Height; y++)
@@ -263,7 +264,7 @@ public sealed partial class PresentationSmokeTests
                 if (!plain.ColorAt(x, y).SequenceEqual(grain.ColorAt(x, y))) changed++;
             }
             Assert.IsGreaterThan(plain.Width * plain.Height * 9 / 10, ground);
-            Assert.IsGreaterThan(ground / 2, changed);
+            Assert.IsGreaterThan((int)(share * ground), changed);
         }
 
         // Ground before the surface, or open sea in place of ice, would show the time of something else.
