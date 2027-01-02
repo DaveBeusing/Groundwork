@@ -52,7 +52,7 @@ public sealed partial class PresentationSmokeTests
             Assert.AreEqual("warp", report.RootElement.GetProperty("adapterKind").GetString());
             var timings = report.RootElement.GetProperty("timings").EnumerateArray().ToArray();
             // Five globe views include temporal layers; closed ice, lake, grain and cliffs add four rows.
-            Assert.HasCount(52 + 5 * 4 + 4, timings);
+            Assert.HasCount(53 + 5 * 4 + 4, timings);
             foreach (var timing in timings)
             {
                 var effect = timing.GetProperty("Effect").GetString()!;
@@ -72,10 +72,10 @@ public sealed partial class PresentationSmokeTests
                 Assert.AreEqual(effect.Contains("smoke", StringComparison.Ordinal), timing.GetProperty("MedianSmokeMicroseconds").GetDouble() > 0, effect);
                 Assert.AreEqual(effect.Contains("water", StringComparison.Ordinal),
                     timing.GetProperty("MedianWaterMicroseconds").GetDouble() > 0, effect);
-                Assert.AreEqual(effect.StartsWith("layers-particles", StringComparison.Ordinal), timing.GetProperty("MedianParticlesMicroseconds").GetDouble() > 0, effect);
+                Assert.AreEqual(effect == "ground-together" || effect.StartsWith("layers-particles", StringComparison.Ordinal), timing.GetProperty("MedianParticlesMicroseconds").GetDouble() > 0, effect);
                 Assert.AreEqual(effect is "ground-occlusion" or "ground-near-light", timing.GetProperty("MedianOcclusionMicroseconds").GetDouble() > 0, effect);
                 Assert.AreEqual(effect == "ground-bounced", timing.GetProperty("MedianBouncedLightMicroseconds").GetDouble() > 0, effect);
-                Assert.AreEqual(effect == "ground-temporal", timing.GetProperty("MedianTemporalMicroseconds").GetDouble() > 0, effect);
+                Assert.AreEqual(effect is "ground-temporal" or "ground-together", timing.GetProperty("MedianTemporalMicroseconds").GetDouble() > 0, effect);
                 Assert.AreEqual(effect == "layers-engines", timing.GetProperty("MedianPlumesMicroseconds").GetDouble() > 0, effect);
                 Assert.AreEqual(effect == "ground-lamp-shadows", timing.GetProperty("MedianLampShadowMicroseconds").GetDouble() > 0, effect);
                 Assert.IsGreaterThan(0, timing.GetProperty("MedianTerrainMicroseconds").GetDouble(), effect);
@@ -198,7 +198,7 @@ public sealed partial class PresentationSmokeTests
 
             VolumeCamera Scene(OpticalEffect effect) => effect.Ground
                 ? down with { TerrainGrain = effect.Grain, TerrainRock = effect.Rock, GroundTextures = effect.Textures, AmbientOcclusion = effect.Occlusion ? FullOcclusion : null,
-                    NearLight = effect.NearLight ? FullNearLight : null, CloudShadows = effect.Shadow ? new(1) : null, BouncedLight = effect.Bounced ? new(1) : null,
+                    NearLight = effect.NearLight ? FullNearLight : null, CloudShadows = effect.Shadow ? new(1) : null, BouncedLight = effect.Bounced ? new(1) : null, Particles = effect.Particles ? NextParticles(effect.Large) : null,
                     Lamps = effect.LampShadows ? ShadowLamps(down, moved++) : effect.Lamps ? lamps : [], Rain = effect.Wet ? NaturalRain(down, 0) with { GroundWet = 1 } : null,
                     // Clouds are drawn only when the sun of the sky lights the scene too.
                     Sunlight = effect.Shadow ? down.Sunlight!.Value with { Direction = effect.Sky.SunDirection } : down.Sunlight,
@@ -554,6 +554,9 @@ public sealed partial class PresentationSmokeTests
             new("ground-bounced", air, Ground: true, Bounced: true),
             new("ground-near-light", air, Ground: true, NearLight: true),
             new("ground-temporal", air with { Optical = air.Optical!.Value with { ClearDepthIsSky = true } }, Ground: true, Temporal: true),
+            // Temporal anti-aliasing, exposure, glow and particles in one image, each with its own time in the summary.
+            new("ground-together", air with { Optical = air.Optical!.Value with { ClearDepthIsSky = true } }, Ground: true, Temporal: true,
+                Image: new() { AutoExposure = new(0), Glow = .05f, Dither = true }, Particles: true),
             new("ground-grain-shadow", layers, Ground: true, Grain: true, Shadow: true),
             new("ground-wet", air, Ground: true, Grain: true, Wet: true),
             new("ground-textures-wet", air, Ground: true, Grain: true, Textures: true, Wet: true),

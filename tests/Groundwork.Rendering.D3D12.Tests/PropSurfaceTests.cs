@@ -1,7 +1,9 @@
 using System.Buffers.Binary;
 using System.Diagnostics;
 using System.Numerics;
+using System.Text.Json;
 using Groundwork.Rendering.Textures;
+using Groundwork.Voxels;
 
 namespace Groundwork.Rendering.D3D12.Tests;
 
@@ -202,6 +204,109 @@ public sealed partial class PresentationSmokeTests
         static D3D12PropCells Cells(D3D12PropAsset asset) => new(new(1, 1, 1, 1, 2), 1, 42, 1, [asset]);
     }
 
+    /// <summary>Opt-in GPU comparison of props without textures, with bark or stone, and with outlined leaves. See docs/architecture/prop-sunlight.md.</summary>
+    [TestMethod]
+    [TestCategory("WindowsDesktopSmoke")]
+    public void OptInPropSurfaceGpuScreenEmitsPairedSamples()
+    {
+        var adapter = Environment.GetEnvironmentVariable("GROUNDWORK_PROP_SURFACE_SCREEN");
+        if (string.IsNullOrEmpty(adapter)) Assert.Inconclusive("An explicit GPU measurement window and opt-in are required.");
+        Assert.IsTrue(adapter is "Hardware" or "Warp", "The opt-in must be exactly Hardware or Warp.");
+        var warp = adapter == "Warp";
+        var frames = warp ? 8 : 1000;
+        var (width, height) = warp ? (320, 180) : (1920, 1080);
+        var textures = SurfaceTextures(true, warp ? 32 : 512);
+        var rock = SurfaceScreenRock();
+        // The same model in each row of a scene, so only the textures differ. Rock fills the image, which is the most that stone can cost.
+        (string Name, bool Plants, bool Shown, bool Leaves, bool Windy)[] rows =
+        [
+            ("rock-plain", false, false, false, false), ("rock-stone", false, true, false, false),
+            ("plants-plain", true, false, false, false), ("plants-bark", true, true, false, false), ("plants-leaves", true, true, true, false),
+            ("plants-plain-wind", true, false, false, true), ("plants-bark-wind", true, true, false, true), ("plants-leaves-wind", true, true, true, true),
+        ];
+        for (var pair = 0; pair < (warp ? 1 : 5); pair++)
+            foreach (var row in pair % 2 == 0 ? rows : rows.Reverse().ToArray())
+            {
+                var tree = row.Plants ? WindTexturedPlant : rock;
+                var attributes = tree.Attributes();
+                var props = new D3D12PropCells(new(64, 64, 512, 512, 2), 8, 42, 1,
+                    [new(new(1, 1, 30, 400, 80, 90), tree.Mesh, tree.Mesh)
+                    {
+                        CastsShadow = true, NearWind = row.Plants ? tree.Weights : null, NearAttributes = attributes, FarAttributes = attributes,
+                        Surface = SurfaceForTests, LeafSurface = row.Leaves ? LeavesForTests : null,
+                    }]);
+                // 64 cells with eight plants each, from 5 to 60 m, or one wall of rock.
+                var keys = Enumerable.Range(0, row.Plants ? 64 : 1).Select(static i => new PropCellKey(i % 8, i / 8, 0)).ToArray();
+                props.Publish(new(Guid.Parse("11111111-3333-5555-7777-999999999999"), 1, 1, 1), keys);
+                foreach (var key in keys)
+                {
+                    Assert.AreEqual(PropCellResult.Accepted, props.TryRequest(key, 8, out var request));
+                    PropPlacement[] placements = row.Plants
+                        ? [.. Enumerable.Range(0, 8).Select(i => new PropPlacement((uint)i, 0,
+                            new((key.X - 3.5f + (i - 3.5f) / 8) * (1.4f + key.Y * 1.2f), -1.7f, i * -.8f),
+                            Quaternion.CreateFromAxisAngle(Vector3.UnitY, i + key.X), 1, uint.MaxValue))]
+                        : [new(0, 0, new(0, -8, -5), Quaternion.Identity, 1, uint.MaxValue)];
+                    Assert.AreEqual(PropCellResult.Accepted, props.TryStage(request, new(0, 0, -5 - key.Y * 7), placements));
+                }
+                var normal = PackedTerrainNormal.Encode(Vector3.UnitY);
+                var ground = row.Plants ? -1.7f : -9;
+                using var gpu = new GpuDevice(warp, region: new([new(RenderMesh.CreateWithTerrainNormals(
+                    [new(-80, ground, 10), new(80, ground, 10), new(80, ground, -90), new(-80, ground, -90)], [0, 1, 2, 0, 2, 3], [],
+                    [normal, normal, normal, normal]), Vector3.Zero)]), groundTextures: textures);
+                gpu.PropStream = props;
+                gpu.EnablePropMeasurements(1);
+                List<double> propGpu = [], frameGpu = [];
+                for (var i = 0; i < frames + 64; i++)
+                {
+                    var sequence = (ulong)i + 1;
+                    var view = new VolumeViewIdentity(1, sequence, PlanetLocalFrame.Create(default));
+                    gpu.PropTerrain = new(1, 1, view, default, 1, "props");
+                    var camera = new VolumeCamera(view, default, -Vector3.UnitZ, Vector3.UnitY, 1.2f, .1f, 500, Vector4.One, Vector4.Zero)
+                    {
+                        // The sun moves a little in every row, so that the shadow maps are drawn in every frame.
+                        Sunlight = new(Vector3.Normalize(new(.6f, .5f + (i & 1) * .001f, .5f)), new(.8f), new(.2f)),
+                        PropSunlight = true, TerrainShadows = true, PropShadows = true, PropSurfaces = row.Shown,
+                        PropWind = row.Windy ? PropWindPlant.Storm with { Seconds = i / 60.0 } : null,
+                    };
+                    Assert.IsTrue(D3D12Renderer.TryCreateVolumeFrame(camera, sequence, out var frame));
+                    var drawn = GpuDevice.RenderOffscreen(gpu, width, height, frame);
+                    if (i == 64 && !row.Plants) Assert.IsLessThan(.9999f, drawn.DepthAt(width / 2, height / 8), "The rock must fill the image.");
+                    while (gpu.TryCollectPropMeasurement(out var sample))
+                    {
+                        if (sample.Sequence <= 64 || sample.PropGpuMicroseconds is not { } prop || sample.FrameGpuMicroseconds is not { } whole) continue;
+                        propGpu.Add(prop);
+                        frameGpu.Add(whole);
+                    }
+                }
+                Assert.IsGreaterThan(frames / 2, propGpu.Count);
+                var statistics = props.ReadStatistics();
+                Console.WriteLine("PROP SURFACE SCREEN " + JsonSerializer.Serialize(new
+                {
+                    pair, row = row.Name, adapter = gpu.Adapter.Description, width, height, samples = propGpu.Count, statistics.Draws,
+                    statistics.Instances, statistics.ShadowDraws, statistics.ShadowInstances, propGpuUs = SurfacePercentiles(propGpu),
+                    frameGpuUs = SurfacePercentiles(frameGpu),
+                }));
+            }
+
+        static double[] SurfacePercentiles(List<double> values)
+        {
+            values.Sort();
+            return [At(.5), At(.95), At(.99)];
+            double At(double quantile) => values[(int)Math.Ceiling(quantile * values.Count) - 1];
+        }
+    }
+
+    // A wall of 32 x 16 m. Each square of one metre shows the whole texture.
+    private static PropWindPlant.Plant SurfaceScreenRock()
+    {
+        List<Vector3> positions = [];
+        for (var x = -16; x < 16; x++)
+            for (var y = 0; y < 16; y++)
+                positions.AddRange([new(x, y, 0), new(x + 1, y, 0), new(x, y + 1, 0), new(x + 1, y + 1, 0), new(x, y + 1, 0), new(x + 1, y, 0)]);
+        return new(RenderMesh.Create([.. positions], [.. Enumerable.Range(0, positions.Count).Select(i => (uint)i)],
+            [.. positions.Select(_ => 0xff808080)]), new PropWindVertex[positions.Count]);
+    }
+
     // A square of 2 m stands 5 m in front of the origin, and a wall behind it.
     private static PropUvFixture SurfaceProp(uint color, float handedness, D3D12PropFade fade, int surface, Vector3? normal = null, int? leaves = null,
         D3D12DeviceSession? session = null, D3D12PipelineTrace? trace = null, GroundTextureSet? textures = null) => new(true, debug: session is not null,
@@ -223,20 +328,20 @@ public sealed partial class PresentationSmokeTests
 
     // Six even kinds, then one texture whose first half rises and is light, in each direction.
     // The set for leaves ends with the same texture, whose first quarter is empty.
-    private static GroundTextureSet SurfaceTextures(bool leaves)
+    private static GroundTextureSet SurfaceTextures(bool leaves, int size = 32)
     {
-        const int size = 32;
+        var mips = BitOperations.Log2((uint)size) + 1;
         var even = new GroundTexture(Cook(0), Vector3.Zero, 0, 0, 128);
         var surface = new GroundTexture(Cook(100), new(.4f, .2f, .1f), .5f, 0, 128);
         GroundTexture[] textures = [even, even, even, even, even, even, surface];
         return new(leaves ? [.. textures, surface with { Texture = Cook(100, 0), Cutout = true }] : textures);
 
-        static CookedTexture Cook(int strength, byte empty = 128)
+        CookedTexture Cook(int strength, byte empty = 128)
         {
             var source = new byte[18 + size * size * 4];
             (source[2], source[16], source[17]) = (2, 32, 0x28);
-            BinaryPrimitives.WriteUInt16LittleEndian(source.AsSpan(12), size);
-            BinaryPrimitives.WriteUInt16LittleEndian(source.AsSpan(14), size);
+            BinaryPrimitives.WriteUInt16LittleEndian(source.AsSpan(12), (ushort)size);
+            BinaryPrimitives.WriteUInt16LittleEndian(source.AsSpan(14), (ushort)size);
             for (var y = 0; y < size; y++)
             for (var x = 0; x < size; x++)
             {
@@ -245,8 +350,8 @@ public sealed partial class PresentationSmokeTests
                 // Blue, green, red, alpha.
                 new[] { first, second, first, x < size / 4 ? empty : empty == 128 ? (byte)128 : (byte)255 }.CopyTo(source, 18 + (y * size + x) * 4);
             }
-            Assert.AreEqual(TextureCookError.None, TextureCooker.CookTga32(source, new(TextureColorSpace.Linear, TextureSemantic.Data, 6),
-                new(source.Length, 2 * source.Length, 2 * source.Length, size, 6), out var texture));
+            Assert.AreEqual(TextureCookError.None, TextureCooker.CookTga32(source, new(TextureColorSpace.Linear, TextureSemantic.Data, mips),
+                new(source.Length, 2 * source.Length, 2 * source.Length, size, mips), out var texture));
             return texture!;
         }
     }
