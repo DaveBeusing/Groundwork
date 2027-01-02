@@ -145,15 +145,15 @@ struct GroundRelief
     float2 FromOther;
 };
 
-// Places in the texture and the lead of the first piece, which change evenly along a ray.
+// Places in the texture and the lead of the first piece as a fraction. Its two parts change almost evenly along a ray, but the lead does not.
 struct GroundReliefRay
 {
     float2 One;
     float2 OneWay;
     float2 Other;
     float2 OtherWay;
-    float Lead;
-    float LeadWay;
+    float2 Lead;
+    float2 LeadWay;
 };
 
 float2 GroundPlane(uint axis, float3 value)
@@ -188,8 +188,8 @@ void FindGroundReliefPieces(inout GroundRelief relief, float3 position)
     }
 }
 
-// The same lead as in FindGroundPieces, at a place that lies some way from the pixel.
-float LeadGroundRelief(GroundRelief relief, float2 away)
+// The same lead as in FindGroundPieces, as a fraction, at a place that lies some way from the pixel.
+float2 LeadGroundRelief(GroundRelief relief, float2 away)
 {
     float2 sides = GroundTriangleSides(away);
     float2 one = relief.FromOne + sides;
@@ -197,7 +197,7 @@ float LeadGroundRelief(GroundRelief relief, float2 away)
     // The weight of a corner falls evenly to zero at its six neighbours.
     float first = max(1 - max(abs(one.x + one.y), max(abs(one.x), abs(one.y))), 0);
     float second = max(1 - max(abs(other.x + other.y), max(abs(other.x), abs(other.y))), 0);
-    return (first - second) / max(first + second - 2 * max(1 - first - second, 0), 0.01);
+    return float2(first - second, max(first + second - 2 * max(1 - first - second, 0), 0.01));
 }
 
 // A ray that starts away from the pixel. The way is that for each metre of height, and the span its whole height.
@@ -223,7 +223,8 @@ GroundReliefRay FollowGroundRelief(GroundRelief relief, float3 away, float3 way,
 // Height in metres above the surface, which is the middle of the texture. GroundReliefReference is the CPU reference.
 float GroundReliefHeight(GroundRelief relief, GroundReliefRay ray, float along)
 {
-    float lead = ray.Lead + along * ray.LeadWay;
+    float2 parts = ray.Lead + along * ray.LeadWay;
+    float lead = parts.x / parts.y;
     float one = 0, other = 0;
     [branch] if (lead > -GroundPieceReach)
         one = GroundLayers.SampleLevel(GroundSampler, float3(ray.One + along * ray.OneWay, relief.Kind), relief.Level).a;
