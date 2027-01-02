@@ -789,7 +789,13 @@ internal sealed unsafe partial class GpuDevice
                 shadowTiming?.Stamp(commands, ref timingLayout);
             }
             else if (pass == GpuPassPlan.LampShadows)
+            {
+                if (shadowTiming is { MeasuresSky: true })
+                    timingLayout.LampShadowStart = shadowTiming.Stamp(commands, ref timingLayout);
                 RecordLampShadows(commands, frame.Scene!.Value);
+                if (shadowTiming is { MeasuresSky: true })
+                    shadowTiming.Stamp(commands, ref timingLayout);
+            }
             else if (pass == GpuPassPlan.Sky)
             {
                 if (_recordedFusedTerrainSky)

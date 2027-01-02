@@ -93,6 +93,7 @@ try {
             terrainUs = Get-Median @($_.Group.MedianTerrainMicroseconds)
             occlusionUs = Get-Median @($_.Group.MedianOcclusionMicroseconds)
             cloudShadowUs = Get-Median @($_.Group.MedianCloudShadowMicroseconds)
+            lampShadowUs = Get-Median @($_.Group.MedianLampShadowMicroseconds)
         }
     })
     [ordered]@{ schema = 1; stableClock = [bool] $StableClock; adapter = $adapterKey | ConvertFrom-Json; timings = $summary } | ConvertTo-Json -Depth 6 |
