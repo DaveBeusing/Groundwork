@@ -93,8 +93,10 @@ public static class CloudLayerField
         var squared = Vector3.Dot(position, position);
         var level = MathF.Sqrt(MathF.Max(0, 1 - b * b / squared));
         var depth = 0f;
-        for (var index = 0; index < CloudLayers.MaximumLayers; index++)
+        // The lowest layer comes last, as in the shader.
+        for (var turn = 1; turn <= CloudLayers.MaximumLayers; turn++)
         {
+            var index = turn % CloudLayers.MaximumLayers;
             var layer = layers[index];
             if (!layer.IsPresent || layer.Coverage <= 0 || layer.OpticalDepth <= 0) continue;
             var thickness = layer.ThicknessMeters / planetRadiusMeters;

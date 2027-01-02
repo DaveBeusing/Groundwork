@@ -137,10 +137,12 @@ internal sealed unsafe partial class GpuDevice
         if (!HasPresentedSceneImage || _sceneColorTarget is not { } source || !source.IsCurrent(this, _depthGeneration) ||
             !target.IsCurrent(this, _depthGeneration) || readback is not null && !readback.Matches(this, target))
             return GpuFrameSubmitResult.Rejected;
+        RepeatImageEffects();
         // Without its resources the image returns without an interface, so no outdated one stays in the window.
         var shape = new GpuPassShape(source.Width, source.Height, 0, Scene: false, Sky: false, Props: false, FollowOn: false,
             ShadowPassKind.Disabled, ShadowPassKind.Disabled, Readback: readback is not null, Present: present, SceneColor: true,
-            OutputWidth: target.Width, OutputHeight: target.Height, UserInterface: PrepareInterface(), PresentedScene: true);
+            OutputWidth: target.Width, OutputHeight: target.Height, ImageExposure: RecordsImageExposure, ImageGlow: RecordsImageGlow,
+            UserInterface: PrepareInterface(), PresentedScene: true);
         if (GetPassPlan(shape) is not { } plan)
             return GpuFrameSubmitResult.Rejected;
 
@@ -152,7 +154,7 @@ internal sealed unsafe partial class GpuDevice
         {
             _resourceDiagnostics?.BeginPass(pass.Id);
             if (pass.Id == GpuPassPlan.SceneOutput)
-                DrawSceneOutput(context.Commands, source, target, D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_COMMON);
+                DrawSceneOutput(context.Commands, source, target, kept: true);
             else if (pass.Id == GpuPassPlan.UserInterface)
                 DrawInterface(context.Commands, target);
             else if (pass.Id == GpuPassPlan.Copy)

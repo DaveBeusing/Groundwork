@@ -91,10 +91,13 @@ try {
             rainUs = Get-Median @($_.Group.MedianRainMicroseconds)
             lightningUs = Get-Median @($_.Group.MedianLightningMicroseconds)
             smokeUs = Get-Median @($_.Group.MedianSmokeMicroseconds)
+            particlesUs = Get-Median @($_.Group.MedianParticlesMicroseconds)
             waterUs = Get-Median @($_.Group.MedianWaterMicroseconds)
             terrainUs = Get-Median @($_.Group.MedianTerrainMicroseconds)
             occlusionUs = Get-Median @($_.Group.MedianOcclusionMicroseconds)
+            temporalUs = Get-Median @($_.Group.MedianTemporalMicroseconds)
             cloudShadowUs = Get-Median @($_.Group.MedianCloudShadowMicroseconds)
+            imageUs = Get-Median @($_.Group.MedianImageMicroseconds)
         }
     })
     [ordered]@{ schema = 1; stableClock = [bool] $StableClock; adapter = $adapterKey | ConvertFrom-Json; timings = $summary } | ConvertTo-Json -Depth 6 |

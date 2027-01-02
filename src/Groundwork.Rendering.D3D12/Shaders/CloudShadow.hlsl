@@ -1,5 +1,6 @@
 // Map of the direct sunlight below the cloud layers. Each texel stands for a place on the lowest cloud base and holds the
-// share of the light that reaches it. CloudLayerField.SunlightThroughLayers is the twin. CloudShadow.hlsli reads the map.
+// share of the light that reaches it: through all layers, and through those above the lowest one.
+// CloudLayerField.SunlightThroughLayers is the twin. CloudShadow.hlsli reads the map.
 #define OPTICAL_COMPOSITE 1
 #define CLOUD_SHADOW_WRITE 1
 #include "Sky.hlsl"
@@ -12,7 +13,7 @@ static const float ShadowSamplesPerCell = 16;
 // Less than one step of the map passes here.
 static const float DarkDepth = 24;
 
-RWTexture2D<unorm float> CloudShadowOutput : register(u0);
+RWTexture2D<unorm float2> CloudShadowOutput : register(u0);
 
 float LightExit(float b, float squared, float radius)
 {
@@ -23,11 +24,13 @@ float LightExit(float b, float squared, float radius)
 bool Seen(float3 position, float b, float squared, float size)
 {
     float passing = squared - b * b;
-    float way = max(0, passing < CloudShadowRange.z ? b - sqrt(max(0, CloudShadowRange.x * CloudShadowRange.x - passing)) : 2 * b);
-    float3 near = position - CloudShadowEye.xyz;
-    float3 far = near - CloudShadowSun.xyz * way;
+    float top = CloudShadowSun.w * (1 + CloudShadowRange.y);
+    float up = LightExit(b, squared, top);
+    float way = max(0, passing < CloudShadowRange.z ? b - sqrt(max(0, CloudShadowRange.z - passing)) : 2 * b + up);
+    float3 near = position - CloudShadowEye.xyz + CloudShadowSun.xyz * up;
+    float3 far = position - CloudShadowEye.xyz - CloudShadowSun.xyz * way;
     float3 above = near + position * CloudShadowRange.y;
-    float3 beyond = far + (position - CloudShadowSun.xyz * way) * CloudShadowRange.y;
+    float3 beyond = far + position * CloudShadowRange.y;
     bool seen = true;
     [unroll] for (uint side = 0; side < 4; side++)
     {
@@ -57,8 +60,12 @@ void CloudShadowCS(uint2 texel : SV_DispatchThreadID)
     [branch] if (!border && !Seen(position, b, squared, size)) return;
     float level = sqrt(max(0, 1 - b * b / squared));
     float depth = 0;
-    [unroll] for (uint layer = 0; layer < CLOUD_LAYER_COUNT; layer++)
+    float upper = 0;
+    // The lowest layer comes last, so the sum before it serves ground above it.
+    [unroll] for (uint turn = 1; turn <= CLOUD_LAYER_COUNT; turn++)
     {
+        uint layer = turn % CLOUD_LAYER_COUNT;
+        if (layer == 0) upper = depth;
         float4 shell = CloudStack.Shell[layer];
         [branch] if (shell.z > 0)
         {
@@ -75,5 +82,5 @@ void CloudShadowCS(uint2 texel : SV_DispatchThreadID)
         }
     }
     // Light that droplets turn by a small angle still counts as direct: one minus the square of their asymmetry 0.85.
-    CloudShadowOutput[texel] = exp(-0.2775 * depth);
+    CloudShadowOutput[texel] = exp(-0.2775 * float2(depth, upper));
 }

@@ -45,6 +45,9 @@ public readonly record struct VolumeCamera(VolumeViewIdentity View, PlanetVector
     /// Needs <see cref="PropSunlight"/> and a device with these textures. Other props stay as they are.</summary>
     public bool PropSurfaces { get; init; }
 
+    /// <summary>Optional wind in the props that have <see cref="D3D12PropAsset.NearWind"/>. Without it every prop stands still.</summary>
+    public RenderWind? PropWind { get; init; }
+
     /// <summary>Adds procedural fine structure to terrain without a material. Needs <see cref="Sunlight"/>.
     /// The opacity of the vertex color sets its strength: 255 is the full structure, 0 none.</summary>
     public bool TerrainGrain { get; init; }
@@ -76,6 +79,9 @@ public readonly record struct VolumeCamera(VolumeViewIdentity View, PlanetVector
     /// <summary>Optional clouds of smoke. Only the scene color output draws them.</summary>
     public RenderSmokes? Smokes { get; init; }
 
+    /// <summary>Optional dust, sparks and chips. Only the scene color output draws them.</summary>
+    public RenderParticles? Particles { get; init; }
+
     /// <summary>Optional sea around the planet. Only the scene color output draws it.</summary>
     public RenderWater? Water { get; init; }
 
@@ -91,6 +97,9 @@ public readonly record struct VolumeCamera(VolumeViewIdentity View, PlanetVector
 
     /// <summary>Optional canonical sky for this volume view.</summary>
     public RenderSky? Sky { get; init; }
+
+    /// <summary>Optional last steps before the display. Only the scene color output runs them.</summary>
+    public RenderImage? Image { get; init; }
 }
 
 /// <summary>Returns packed RGBA8 (red in the low byte), or null to reject the candidate. Terrain is always opaque.
@@ -631,6 +640,7 @@ public sealed partial class D3D12Renderer
             Rain = camera.Rain,
             Lightning = camera.Lightning,
             Smokes = camera.Smokes,
+            Particles = camera.Particles,
             Water = camera.Water,
             AmbientOcclusion = camera.AmbientOcclusion,
             NearLight = camera.NearLight,
@@ -644,6 +654,7 @@ public sealed partial class D3D12Renderer
             PropSunlight = camera.PropSunlight,
             PropSurfaces = camera.PropSurfaces,
             PropGroundReflectance = camera.PropGroundReflectance,
+            PropWind = camera.PropWind,
             TerrainGrainOffset = camera is { TerrainGrain: true, Sunlight: not null, TerrainMaterial: null }
                 ? GrainOffset(camera.View.Frame.Origin) : null,
             TerrainRock = camera.TerrainRock,
@@ -651,7 +662,7 @@ public sealed partial class D3D12Renderer
             TerrainCliffs = cliffs > 0 && camera is { TerrainGrain: true, Sunlight: { EyeRangeMeters: 0 }, TerrainMaterial: null }
                 ? new((float)camera.View.Frame.Origin.X, (float)camera.View.Frame.Origin.Y, (float)camera.View.Frame.Origin.Z, cliffs)
                 : null,
-        }) { Sky = camera.Sky };
+        }) { Sky = camera.Sky, Image = camera.Image };
         return frame.IsValid;
     }
 
