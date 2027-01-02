@@ -73,6 +73,8 @@ internal sealed unsafe partial class GpuDevice
         SelectOpticalPipeline(ref _transparentPropPipeline, enabled);
         SelectOpticalPipeline(ref _propMaterialPipeline, enabled);
         SelectOpticalPipeline(ref _propFadePipeline, enabled);
+        SelectOpticalPipeline(ref _propReceiverPipeline, enabled);
+        SelectOpticalPipeline(ref _propReceiverFadePipeline, enabled);
         SelectOpticalPipeline(ref _propMaterialFadePipeline, enabled);
         SelectOpticalPipeline(ref _propVolumePipeline, enabled);
         SelectOpticalPipeline(ref _shadowColorPipeline, enabled);

@@ -22,7 +22,7 @@ Cells do not know whether their surfaces hide each other or fill each other's ga
 - **Level.** It is chosen once per plant, so that a cell is between half a pixel and two pixels wide. Plants change it at slightly different distances.
 - **Outline.** A pixel is opaque if more than half of it is covered. Where a cell is wider than two pixels, that threshold varies with the place on the plant, so edges stay ragged and stay where they are. Nothing is blended and nothing needs sorting.
 - **Depth.** It is the mean distance of the visible surfaces, and never nearer than the bounds of the near mesh. The bounds of the prop for optical passes stay valid.
-- **Light.** Sunlight, cloud shadow, tint and fog follow the rules of props without a material. The direction of the surface comes from the lean of the planes.
+- **Light.** Sunlight, cloud shadow, tint and fog follow the rules of props without a material. The direction of the surface comes from the lean of the planes. `PropGroundReflectance` and `PropReceiveShadows` do not reach volumes yet: a scene that uses them sees the light of a plant change where its volume begins.
 - **Blend and fade.** They use the same pattern and the same shares as the meshes, so every pixel still belongs to exactly one of them.
 - **Shadow.** The shadow maps keep the far mesh.
 

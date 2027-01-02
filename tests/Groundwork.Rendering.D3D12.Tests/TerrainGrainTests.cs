@@ -89,14 +89,7 @@ public sealed partial class PresentationSmokeTests
             return GpuDevice.RenderOffscreen(gpu, 160, 96, frame);
         }
 
-        static RenderMeshRegion Wall(PlanetLocalFrame local, uint color = uint.MaxValue)
-        {
-            var normal = PackedTerrainNormal.Encode(Vector3.UnitZ);
-            var mesh = RenderMesh.CreateWithTerrainNormals(
-                [new(-900, -900, 0), new(900, -900, 0), new(900, 900, 0), new(-900, 900, 0)],
-                [0, 1, 2, 0, 2, 3], [color, color, color, color], [normal, normal, normal, normal]);
-            return new([new(mesh, local.ToLocal(default))]);
-        }
+        static RenderMeshRegion Wall(PlanetLocalFrame local, uint color = uint.MaxValue) => FlatWall(local, color);
 
         static (double Mean, double Spread) Statistics(OffscreenFrame frame)
         {
@@ -111,6 +104,135 @@ public sealed partial class PresentationSmokeTests
             var mean = sum / (80 * 144);
             return (mean, Math.Sqrt(Math.Max(0, squares / (80 * 144) - mean * mean)));
         }
+    }
+
+    [TestMethod]
+    public void TerrainGrainCameraAcceptsALightAtTheEyeWithoutShadows()
+    {
+        var origin = PlanetLocalFrame.Create(default);
+        var camera = GrainCamera(origin, 0, true) with { TerrainShadows = true, PropShadows = true, TerrainRock = true, CloudShadows = new(1) };
+        var scene = Scene(camera)!.Value;
+        Assert.IsNotNull(scene.ShadowOrigin);
+        Assert.IsTrue(scene.PropShadows && scene.TerrainRock);
+        var lit = Scene(Lamp(camera, 12))!.Value;
+        Assert.IsNull(lit.ShadowOrigin, "A light at the eye shows no shadows.");
+        Assert.IsFalse(lit.PropShadows);
+        Assert.IsNotNull(scene.CloudShadows);
+        Assert.IsNull(lit.CloudShadows, "No cloud stands between the eye and its light.");
+        foreach (var range in new[] { -1, 0.5f, 1001, float.NaN, float.PositiveInfinity })
+            Assert.IsNull(Scene(Lamp(camera, range)), $"A range of {range} m must be rejected.");
+
+        static RenderScene? Scene(VolumeCamera camera) =>
+            D3D12Renderer.TryCreateVolumeFrame(camera, 1, out var frame) ? frame.Scene : null;
+    }
+
+    [TestMethod]
+    public void WarpTerrainGrainLampFadesWithDistance()
+    {
+        var origin = PlanetLocalFrame.Create(default);
+        using var gpu = new GpuDevice(warp: true, enableDebugLayer: true, enableDred: true, region: RockWall(origin));
+        foreach (var grain in new[] { false, true })
+            foreach (var meters in new[] { 1.5, 7.5, 31.5 })
+            {
+                // The lamp sits 25 cm to the right and 30 cm above the eye, and its range is 4 m.
+                var squared = meters * meters + 0.25 * 0.25 + 0.3 * 0.3;
+                var expected = 0.5 * 255 * (0.2 + 0.8 * meters / Math.Sqrt(squared) * 16 / (16 + squared));
+                var camera = Lamp(GrainCamera(origin, meters - 1.5, grain), 4);
+                // Strength zero keeps the wall flat on the route of the grain.
+                Assert.AreEqual(expected, Read(camera).ColorAt(80, 48)[0], 2.0, $"Wrong light at {meters} m, grain {grain}.");
+            }
+        // The lamp belongs to the eye, so a new origin of the local frame changes nothing.
+        Assert.IsTrue(origin.TryRebase(new PlanetVector(32, -16, 8), out var shifted));
+        var before = Read(Lamp(GrainCamera(origin, 0, true), 4));
+        var old = gpu.ActiveMeshGeometry;
+        gpu.ActiveMeshGeometry = gpu.PrepareMeshGeometry(RockWall(shifted));
+        old?.Dispose();
+        var after = Read(Lamp(GrainCamera(shifted, 0, true), 4));
+        for (var x = 0; x < 160; x += 20)
+            Assert.AreEqual(before.ColorAt(x, 30)[0], (double)after.ColorAt(x, 30)[0], 1.0, "The lamp moved with the origin.");
+        Assert.IsNull(gpu.CaptureDred());
+
+        OffscreenFrame Read(VolumeCamera camera)
+        {
+            Assert.IsTrue(D3D12Renderer.TryCreateVolumeFrame(camera, 1, out var frame));
+            return GpuDevice.RenderOffscreen(gpu, 160, 96, frame);
+        }
+
+        static RenderMeshRegion RockWall(PlanetLocalFrame local) => FlatWall(local, 0x00ffffffu);
+    }
+
+    [TestMethod]
+    public void WarpTerrainGrainRockAddsBedsAndVeins()
+    {
+        // ABGR. Orange stands for ore, and gray holds no mineral.
+        const uint gray = 0xff808080, orange = 0xff205090;
+        var origin = PlanetLocalFrame.Create(default);
+        using var gpu = new GpuDevice(warp: true, enableDebugLayer: true, enableDred: true, region: FlatWall(origin, gray));
+        var plain = Warmth(Read(false));
+        var rock = Warmth(Read(true));
+        Assert.IsGreaterThan(1.1 * plain.Light, rock.Light, "Beds and cracks must add to the grain.");
+        Assert.AreEqual(plain.Mean, rock.Mean, 0.15 * plain.Mean, "Rock must keep the brightness of the terrain.");
+        Assert.IsLessThan(0.02, rock.Spread, "Gray rock has no veins.");
+
+        Replace(orange);
+        plain = Warmth(Read(false));
+        rock = Warmth(Read(true));
+        Assert.IsLessThan(0.02, plain.Spread, "Grain alone keeps the color.");
+        Assert.IsGreaterThan(0.05, rock.Spread, "Strong colors must break up into veins.");
+        Assert.IsLessThan(0.2, rock.Spread, "Veins must stay soft and not become patches of two colors.");
+
+        // Strength zero switches everything off.
+        Replace(orange & 0xffffff);
+        rock = Warmth(Read(true));
+        Assert.IsTrue(rock.Light < 1 && rock.Spread < 0.01, "Strength 0 must leave the wall flat.");
+        Assert.IsNull(gpu.CaptureDred());
+
+        void Replace(uint color)
+        {
+            var old = gpu.ActiveMeshGeometry;
+            gpu.ActiveMeshGeometry = gpu.PrepareMeshGeometry(FlatWall(origin, color));
+            old?.Dispose();
+        }
+
+        OffscreenFrame Read(bool enabled)
+        {
+            Assert.IsTrue(D3D12Renderer.TryCreateVolumeFrame(
+                GrainCamera(origin, 3, true) with { TerrainRock = enabled, Tint = Vector4.One }, 1, out var frame));
+            return GpuDevice.RenderOffscreen(gpu, 160, 96, frame);
+        }
+
+        // Mean and spread of the light, and the spread of red against blue.
+        static (double Mean, double Light, double Spread) Warmth(OffscreenFrame frame)
+        {
+            var light = new List<double>();
+            var warmth = new List<double>();
+            for (var y = 8; y < 88; y++)
+                for (var x = 8; x < 152; x++)
+                {
+                    var color = frame.ColorAt(x, y);
+                    light.Add(color[1]);
+                    warmth.Add((color[0] - color[2]) / Math.Max(1.0, color[0] + color[2]));
+                }
+            return (light.Average(), Deviation(light), Deviation(warmth));
+        }
+
+        static double Deviation(List<double> values)
+        {
+            var mean = values.Average();
+            return Math.Sqrt(values.Average(value => (value - mean) * (value - mean)));
+        }
+    }
+
+    private static VolumeCamera Lamp(VolumeCamera camera, float range) =>
+        camera with { Sunlight = new(-camera.Forward, new(0.8f), new(0.2f)) { EyeRangeMeters = range } };
+
+    private static RenderMeshRegion FlatWall(PlanetLocalFrame local, uint color)
+    {
+        var normal = PackedTerrainNormal.Encode(Vector3.UnitZ);
+        var mesh = RenderMesh.CreateWithTerrainNormals(
+            [new(-900, -900, 0), new(900, -900, 0), new(900, 900, 0), new(-900, 900, 0)],
+            [0, 1, 2, 0, 2, 3], [color, color, color, color], [normal, normal, normal, normal]);
+        return new([new(mesh, local.ToLocal(default))]);
     }
 
     private static VolumeCamera GrainCamera(PlanetLocalFrame local, double distance, bool grain) =>

@@ -5,8 +5,16 @@ namespace Groundwork.Rendering;
 /// <summary>Linear RGB gains and a unit world direction toward the sun.</summary>
 public readonly record struct RenderSunlight(Vector3 Direction, Vector3 Direct, Vector3 Ambient)
 {
+    /// <summary>Zero for the sun. A range from 1 to 1000 puts the direct light beside the eye like a head lamp. It is rounded to
+    /// whole metres, and at that distance half of the light is left. Terrain and props with a material still take parallel light:
+    /// terrain from the view direction and props from <see cref="Direction"/>, so point it against the view.</summary>
+    public float EyeRangeMeters { get; init; }
+
+    /// <summary>Metres from the eye to the lamp, to the right and up. A light in the eye itself would hide all relief.</summary>
+    internal static readonly Vector2 EyeOffset = new(0.25f, 0.3f);
+
     internal bool IsValid => MathF.Abs(Direction.LengthSquared() - 1) <= 0.0001f &&
-        Gain(Direct) && Gain(Ambient);
+        EyeRangeMeters is 0 or (>= 1 and <= 1000) && Gain(Direct) && Gain(Ambient);
 
     private static bool Gain(Vector3 value) =>
         value.X is >= 0 and <= 4 && value.Y is >= 0 and <= 4 && value.Z is >= 0 and <= 4;

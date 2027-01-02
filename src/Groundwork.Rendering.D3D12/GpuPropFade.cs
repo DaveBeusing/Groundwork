@@ -158,7 +158,7 @@ internal sealed unsafe partial class GpuDevice
         ulong references, uint indexCount, bool useMaterial, in DrawConstants constants, ref bool previousMaterial, out int draws)
     {
         draws = 0;
-        var pipeline = useMaterial ? _propMaterialFadePipeline : _propFadePipeline;
+        var pipeline = useMaterial ? _propMaterialFadePipeline : OpaquePropFadePipeline;
         if (_propFadeSpanCount == 0 || pipeline == null) return false;
         var spans = PropFadeSpansOf(start, end);
         if (spans.IsEmpty) return false;
@@ -182,11 +182,14 @@ internal sealed unsafe partial class GpuDevice
         }
         else
         {
-            commands->SetGraphicsRootSignature(_propFadeRoot);
+            if (_propsReceive)
+                BindPropReceiver(commands);
+            else
+                commands->SetGraphicsRootSignature(_propFadeRoot);
             fixed (DrawConstants* data = &constants)
                 commands->SetGraphicsRoot32BitConstants(0, FrameConstantCount, data, 0);
             commands->SetGraphicsRootShaderResourceView(1, payload);
-            BindPropCloudShadow(commands, 3);
+            BindPropCloudShadow(commands, PropCloudTable);
         }
         var (begin, finish) = stream.Admission.FadeDistances(group, stream.Fade.DistanceFraction);
         var limited = _propFadeShown && finish < float.MaxValue;
