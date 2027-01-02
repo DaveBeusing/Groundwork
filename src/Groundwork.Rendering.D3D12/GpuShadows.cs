@@ -104,12 +104,14 @@ internal sealed unsafe partial class GpuDevice
         var basis = ShadowBasis.Create(sun.Direction);
         var aspect = (float)target.Width / target.Height;
         var (near, far) = basis.FitCascades(scene, aspect);
+        var headroom = ReceivesPropShadows(scene) ? PropShadowHeadroomMeters : 0;
         // Immutable geometry and identical fitted projections reproduce the
         // same depth union. Reuse only the pair published after submission;
         // independently updated keys must also agree on the padded depth range.
         if (near.Valid && far.Valid && ReferenceEquals(_shadowMesh, mesh) &&
             _nearShadowKey is { } cachedNear && _farShadowKey is { } cachedFar &&
             cachedNear.Basis == basis && cachedFar.Basis == basis &&
+            cachedNear.Headroom == headroom && cachedFar.Headroom == headroom &&
             cachedNear.Cascade == near && cachedFar.Cascade == far &&
             cachedNear.Min == cachedFar.Min && cachedNear.InverseDepth == cachedFar.InverseDepth)
             return new(mesh, cachedNear, cachedFar, ShadowPassKind.Cached, ShadowPassKind.Cached,
@@ -117,6 +119,7 @@ internal sealed unsafe partial class GpuDevice
                     new(basis.Z, 0), near.Area, far.Area));
 
         var (min, max) = mesh.ShadowDepth(basis, near, far);
+        min -= headroom;
         var range = max - min + 2;
         if (!float.IsFinite(range))
             return default;
@@ -124,7 +127,7 @@ internal sealed unsafe partial class GpuDevice
         InitializeShadows();
         var inverseDepth = 1 / range;
         min -= 1;
-        return new(mesh, new(basis, near, min, inverseDepth), new(basis, far, min, inverseDepth),
+        return new(mesh, new(basis, near, min, inverseDepth, headroom), new(basis, far, min, inverseDepth, headroom),
             Kind(near, _nearShadowKey), Kind(far, _farShadowKey),
             new(new(basis.X, min), new(basis.Y, inverseDepth), new(basis.Z, 0), near.Area, far.Area));
 
@@ -132,7 +135,7 @@ internal sealed unsafe partial class GpuDevice
         {
             if (!cascade.Valid)
                 return ShadowPassKind.Disabled;
-            return ReferenceEquals(_shadowMesh, mesh) && cached == new ShadowMapKey(basis, cascade, min, inverseDepth)
+            return ReferenceEquals(_shadowMesh, mesh) && cached == new ShadowMapKey(basis, cascade, min, inverseDepth, headroom)
                 ? ShadowPassKind.Cached : ShadowPassKind.Draw;
         }
     }
@@ -143,7 +146,7 @@ internal sealed unsafe partial class GpuDevice
         if (kind != ShadowPassKind.Draw)
             return;
         var map = index == 0 ? _nearShadow : _farShadow;
-        var (basis, cascade, min, inverseDepth) = index == 0 ? work.Near : work.Far;
+        var (basis, cascade, min, inverseDepth, _) = index == 0 ? work.Near : work.Far;
         ObserveUse(map);
         RecordTransition(commands, map, D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE,
             D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_DEPTH_WRITE);
@@ -245,7 +248,7 @@ internal sealed unsafe partial class GpuDevice
         InvalidateShadowCache();
     }
 
-    private readonly record struct ShadowMapKey(ShadowBasis Basis, ShadowCascade Cascade, float Min, float InverseDepth);
+    private readonly record struct ShadowMapKey(ShadowBasis Basis, ShadowCascade Cascade, float Min, float InverseDepth, float Headroom);
 
     private readonly record struct ShadowWork(MeshGeometry? Mesh, ShadowMapKey Near, ShadowMapKey Far,
         ShadowPassKind NearKind, ShadowPassKind FarKind, ShadowConstants Constants)

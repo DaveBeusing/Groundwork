@@ -13,14 +13,18 @@ internal struct InterfaceSchedule
     private InterfaceList? _shown;
     private long _changed;
     private bool _waits;
+    private bool _unknown;
 
     /// <summary>Records the interface of a presented frame.</summary>
-    internal void Show(InterfaceList? list) => (_shown, _waits) = (Visible(list), false);
+    internal void Show(InterfaceList? list) => (_shown, _waits, _unknown) = (Visible(list), false, false);
+
+    /// <summary>The window now shows the interface of another renderer, so even no interface is a change.</summary>
+    internal void Inherit() => _unknown = true;
 
     /// <summary>Time until the interface is due, or null while the window already shows it.</summary>
     internal TimeSpan? Remaining(InterfaceList? list, long now)
     {
-        if (ReferenceEquals(Visible(list), _shown))
+        if (!_unknown && ReferenceEquals(Visible(list), _shown))
         {
             _waits = false;
             return null;

@@ -177,11 +177,11 @@ public sealed partial class PresentationSmokeTests
             var (camera, plain) = View(rise, level);
             run.Gpu.DrawsHiddenWorldForTests = true;
             var twice = await run.Draw(camera);
-            AssertWorlds(twice.Snapshot, twice: true, level.HasValue);
+            AssertWorlds(twice.Snapshot, twice: true, level.HasValue, medium == "layers");
             Assert.AreEqual(2, props.ReadStatistics().Draws);
             run.Gpu.DrawsHiddenWorldForTests = false;
             var once = await run.Draw(camera);
-            AssertWorlds(once.Snapshot, twice: false, level.HasValue);
+            AssertWorlds(once.Snapshot, twice: false, level.HasValue, medium == "layers");
             Assert.AreEqual(1, props.ReadStatistics().Draws);
             AssertVolumeAuroraSame(twice.Pixels, once.Pixels);
             var dry = await run.Draw(plain with { Water = null });
@@ -232,6 +232,7 @@ public sealed partial class PresentationSmokeTests
             }
             else
                 natural = natural with { Celestial = new(Quaternion.Identity, 4, 1) };
+            if (medium == "layers") camera = camera with { AmbientOcclusion = new(8, 1) };
             if (level is { } altitude) camera = camera with { Water = NaturalWater(camera, altitude) };
             var optical = new RenderOpticalProfile(1, RenderOpticalQuality.FullResolution128) { VolumeSky = true, VolumeForeground = true };
             var sky = medium switch
@@ -243,13 +244,15 @@ public sealed partial class PresentationSmokeTests
             return (camera with { Sky = sky }, camera with { Sky = natural with { Aurora = null, Optical = null } });
         }
 
-        static void AssertWorlds(D3D12ResourceSnapshot snapshot, bool twice, bool water)
+        static void AssertWorlds(D3D12ResourceSnapshot snapshot, bool twice, bool water, bool occlusion)
         {
             Assert.AreEqual(D3D12OpticalStatus.ReadyRasterForeground, snapshot.OpticalStatus, $"Refused: {snapshot.VolumeOpticalReason}.");
             Assert.IsTrue(snapshot.TryGetPass(GpuPassPlan.ForegroundLegacySky, out _));
             Assert.AreEqual(twice, snapshot.TryGetPass(GpuPassPlan.ForegroundLegacyTerrain, out _));
             Assert.AreEqual(water, snapshot.TryGetPass(GpuPassPlan.Water, out _));
             Assert.AreEqual(twice && water, snapshot.TryGetPass(GpuPassPlan.ForegroundWaterCopy, out _));
+            Assert.AreEqual(occlusion, snapshot.TryGetPass(GpuPassPlan.AmbientOcclusionApply, out _));
+            Assert.AreEqual(twice && occlusion, snapshot.TryGetPass(GpuPassPlan.ForegroundLegacyAmbientOcclusionApply, out _));
         }
     }
 

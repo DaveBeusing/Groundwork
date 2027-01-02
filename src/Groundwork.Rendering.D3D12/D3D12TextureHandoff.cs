@@ -242,7 +242,8 @@ public sealed class D3D12TextureHandoff
                     if (entry.State == State.Free)
                         continue;
                     var unchanged = FindTarget(entry.Target.Slot) == entry.Target &&
-                        RequiresPackedNormal(previousPalette, previousProps, entry.Target.Slot) == RequiresPackedNormal(terrainPalette, propPalette, entry.Target.Slot);
+                        RequiresPackedNormal(previousPalette, previousProps, entry.Target.Slot) == RequiresPackedNormal(terrainPalette, propPalette, entry.Target.Slot) &&
+                        RequiresWidenedRoughness(previousProps, entry.Target.Slot) == RequiresWidenedRoughness(propPalette, entry.Target.Slot);
                     if (carryResidents && unchanged && entry.State == State.Resident && !entry.Invalidated)
                         entry.View = view;
                     else if (entry.View != view || !unchanged)
@@ -253,7 +254,8 @@ public sealed class D3D12TextureHandoff
                     if (demand.Target.Sequence == 0)
                         continue;
                     if ((!sameView && !carryResidents) || FindTarget(demand.Target.Slot) != demand.Target ||
-                        RequiresPackedNormal(previousPalette, previousProps, demand.Target.Slot) != RequiresPackedNormal(terrainPalette, propPalette, demand.Target.Slot))
+                        RequiresPackedNormal(previousPalette, previousProps, demand.Target.Slot) != RequiresPackedNormal(terrainPalette, propPalette, demand.Target.Slot) ||
+                        RequiresWidenedRoughness(previousProps, demand.Target.Slot) != RequiresWidenedRoughness(propPalette, demand.Target.Slot))
                         demand = default;
                     else if (carryResidents)
                         demand.Failed = false;
@@ -317,6 +319,10 @@ public sealed class D3D12TextureHandoff
         slot.Semantic == MaterialTextureSemantic.Normal && (slot.IsProp
             ? props?.Resolve(slot.PropMaterial).Textures.RoughnessInNormalAlpha == true
             : palette?.Resolve(slot.Material).Textures.RoughnessInNormalAlpha == true);
+
+    // Any other map has no second roughness in green, and the light would be wrong without a sign.
+    private static bool RequiresWidenedRoughness(PropMaterialPalette? props, D3D12TextureSlot slot) =>
+        slot is { IsProp: true, Semantic: MaterialTextureSemantic.Roughness } && props?.Resolve(slot.PropMaterial).KeepsBumpLight == true;
 
     private bool CanAdvanceView(D3D12TextureView view)
     {
@@ -500,6 +506,7 @@ public sealed class D3D12TextureHandoff
 
             if (texture.CanonicalBytes.Length > entry.Reservation.PayloadBytes ||
                 (RequiresPackedNormal(_terrainPalette, _propPalette, entry.Target.Slot) && texture.Format != TextureFormat.Rgba8) ||
+                (RequiresWidenedRoughness(_propPalette, entry.Target.Slot) && texture.SourceFormat != TextureSourceFormat.WidenedRoughness) ||
                 !MatchesBinding(entry.Target.Reference, texture))
             {
                 MarkDemandFailed(in entry);

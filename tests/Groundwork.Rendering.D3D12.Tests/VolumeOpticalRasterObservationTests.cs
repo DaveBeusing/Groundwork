@@ -129,13 +129,14 @@ public sealed class VolumeOpticalRasterObservationTests
         const int sceneOutputPassSlots = 1;
         const int rainPassSlots = 1;
         const int waterPassSlots = 5;
+        const int occlusionPassSlots = 3;
         const int interfacePassSlots = 1;
         var passObservationBytes = Unsafe.SizeOf<D3D12PassObservation>();
         Assert.AreEqual(8, passObservationBytes);
         var actualPassSlots = Unsafe.SizeOf<D3D12ResourceSnapshot.PassObservations>() / passObservationBytes;
-        Assert.AreEqual(26, actualPassSlots);
+        Assert.AreEqual(29, actualPassSlots);
         Assert.AreEqual(D3D12ResourceSnapshot.PassObservations.Length, actualPassSlots);
-        Assert.AreEqual(baselinePassSlots + foregroundReplayPassSlots + sceneOutputPassSlots + rainPassSlots + waterPassSlots + interfacePassSlots, actualPassSlots);
+        Assert.AreEqual(baselinePassSlots + foregroundReplayPassSlots + sceneOutputPassSlots + rainPassSlots + waterPassSlots + occlusionPassSlots + interfacePassSlots, actualPassSlots);
         var foregroundReplaySnapshotBytes = foregroundReplayPassSlots * passObservationBytes;
         Assert.AreEqual(24, foregroundReplaySnapshotBytes);
         // The optional scene output owns one pass slot and one resource owner balance.
@@ -147,6 +148,9 @@ public sealed class VolumeOpticalRasterObservationTests
         // Water does the same, with color, depth, the copy for the foreground route, one pass for a camera below it and one for spray.
         var waterSnapshotBytes = waterPassSlots * passObservationBytes;
         Assert.AreEqual(40, waterSnapshotBytes);
+        // Ambient occlusion has one pass for the result and one for each scene color that takes it.
+        var occlusionSnapshotBytes = occlusionPassSlots * passObservationBytes;
+        Assert.AreEqual(24, occlusionSnapshotBytes);
         // The user interface owns one pass slot and one resource owner balance.
         var interfaceSnapshotBytes = interfacePassSlots * passObservationBytes + Unsafe.SizeOf<D3D12ResourceBalance>();
         Assert.AreEqual(56, interfaceSnapshotBytes);
@@ -155,7 +159,7 @@ public sealed class VolumeOpticalRasterObservationTests
         Assert.IsFalse(RuntimeHelpers.IsReferenceOrContainsReferences<D3D12MeshUploadObservation>());
         const int meshUploadSnapshotCopies = 2; // ResourceDiagnostics state and published values.
         Assert.AreEqual(64, meshUploadSnapshotCopies * meshUploadBytes);
-        Assert.AreEqual(baselineSnapshotBytes + observationBytes + foregroundReplaySnapshotBytes + sceneOutputSnapshotBytes + rainSnapshotBytes + waterSnapshotBytes + interfaceSnapshotBytes + meshUploadBytes,
+        Assert.AreEqual(baselineSnapshotBytes + observationBytes + foregroundReplaySnapshotBytes + sceneOutputSnapshotBytes + rainSnapshotBytes + waterSnapshotBytes + occlusionSnapshotBytes + interfaceSnapshotBytes + meshUploadBytes,
             snapshotBytes);
         Assert.AreEqual(typeof(D3D12VolumeOpticalRasterObservation),
             typeof(GpuDevice).GetField("_volumeOpticalRasterObservation", BindingFlags.Instance | BindingFlags.NonPublic)!.FieldType);
