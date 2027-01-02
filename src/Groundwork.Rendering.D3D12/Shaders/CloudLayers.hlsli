@@ -280,8 +280,9 @@ float CloudLayerDensity(CloudLayerConstants stack, CloudColumnView view, uint la
 float CloudLayersExtinction(CloudLayerConstants stack, CloudColumnView view, float3 position, uint carving, float level)
 {
     float sum = 0;
-    // The composites hold this three times. Three copies for the layers each would take too long to compile.
-#if defined(TEMPORAL_CLOUD_TRACE)
+    // The composites hold this three times. Three copies for the layers each would take too long to compile. WARP loses its
+    // device with them in the trace of globe ground.
+#if defined(TEMPORAL_CLOUD_TRACE) && !defined(TEMPORAL_GROUND)
     [unroll]
 #else
     [loop]
