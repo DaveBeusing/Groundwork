@@ -92,8 +92,10 @@ public sealed partial class PresentationSmokeTests
         var timings = new List<OpticalEffectTiming>();
         D3D12AdapterInfo? adapter = null;
         // Each device compiles every pipeline again, which takes most of the time on WARP. One world view covers the code.
-        // The routes with history compile as long as all others together, so they get their own run and deadline there.
-        foreach (var (night, history) in warp ? new (bool, bool?)[] { (true, false), (true, true) } : [(false, null), (true, null)])
+        // The routes with history compile as long as all others together, and so do the cloud shaders with detail. Each of
+        // these groups gets its own run and deadline there.
+        foreach (var (night, history, detail) in warp ? new (bool, bool?, bool?)[] { (true, false, false), (true, true, false), (true, false, true), (true, true, true) }
+            : [(false, null, null), (true, null, null)])
         {
             await using var run = await StartGroundFogRun(PlainSceneOutput, warp, measured: !warp, GroundOfStones(warp ? 32 : 512));
             if (!warp) await run.ResizeClient(width, height);
@@ -102,7 +104,8 @@ public sealed partial class PresentationSmokeTests
             // Straight ahead and down, so that near ground fills the image.
             var down = run.NaturalCamera(rise: -1) with { Sunlight = new(Vector3.Normalize(camera.Up + camera.Forward), new(.8f), new(.2f)) };
             var effects = OpticalEffects(run.NaturalSky(rise: .1f), night)
-                .Where(effect => history is null || effect.KeepsHistory == history).ToArray();
+                .Where(effect => (history is null || effect.KeepsHistory == history) &&
+                    (detail is null || effect.Sky.CloudLayers is { Detail: > 0 } == detail)).ToArray();
             RenderParticlePool[] pools = [new(), new()];
             var samples = effects.Select(_ => new List<SkyGpuTiming>()).ToArray();
             adapter = run.Renderer.ReadDiagnostics().Adapter;
