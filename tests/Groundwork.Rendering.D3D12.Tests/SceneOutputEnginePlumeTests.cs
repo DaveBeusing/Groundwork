@@ -120,9 +120,10 @@ public sealed class SceneOutputEnginePlumeTests
                 (sum, worst, count) = (sum + error, MathF.Max(worst, error), count + 1);
             }
             Console.WriteLine($"PLUME steps: {count} rays, mean {sum / count:F2}, worst {worst:F1} of 255");
+            Assert.AreEqual(EnginePlume.FewestSteps, EnginePlume.Steps(plume, 0, 1), "A ray straight across the jet stays cheap.");
             Assert.IsGreaterThan(300, count);
             Assert.IsLessThan(1, sum / count);
-            Assert.IsLessThan(20f, worst);
+            Assert.IsLessThan(10f, worst);
         }
     }
 

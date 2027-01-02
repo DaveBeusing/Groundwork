@@ -32,9 +32,9 @@ internal readonly record struct PlumeView(Matrix4x4 ToClip, Vector3 Forward, flo
 /// </remarks>
 internal static class EnginePlume
 {
-    /// <summary>A ray across the jet needs the fewest steps, and one along its knots the most.</summary>
-    internal const int FewestSteps = 16, MostSteps = 32;
-    private const float StepsPerKnot = 3;
+    /// <summary>A ray across the jet needs the fewest steps, and one along its knots or into its widening end the most.</summary>
+    internal const int FewestSteps = 6, MostSteps = 32;
+    private const float StepsPerKnot = 3, StepsPerDoubling = 4;
     /// <summary>Radii of the nozzle that the turbulence moves in one second at most.</summary>
     internal const double FastestFlow = 60;
     internal const int Sides = 8;
@@ -153,7 +153,7 @@ internal static class EnginePlume
         var ratio = plume.HullRadius(o.Z + to * d.Z) / start;
         var even = MathF.Abs(ratio - 1) < 0.01f;
         if (steps == 0)
-            steps = Math.Clamp((int)(FewestSteps + StepsPerKnot * MathF.Abs((to - from) * d.Z) / plume.KnotSpacing), FewestSteps, MostSteps);
+            steps = Steps(plume, (to - from) * d.Z, ratio);
         var growth = MathF.Pow(ratio, 1f / steps);
         var (near, grown) = (0f, 1f);
         var (light, passes) = (Vector3.Zero, 1f);
@@ -171,6 +171,11 @@ internal static class EnginePlume
         light = Vector3.Min(light * plume.Light, new(MaximumRadiance)) * plume.Visibility;
         return (light, 1 - (1 - passes) * plume.Visibility);
     }
+
+    /// <param name="along">Length of the ray inside the cone along the axis.</param>
+    /// <param name="ratio">Radius of the cone where the ray leaves it as a part of that where it enters.</param>
+    internal static int Steps(in PlumeConstants plume, float along, float ratio) => Math.Min(MostSteps, (int)(FewestSteps +
+        StepsPerKnot * MathF.Abs(along) / plume.KnotSpacing + StepsPerDoubling * MathF.Abs(MathF.Log2(ratio))));
 
     /// <summary>Density of the gas as a part of that at the nozzle exit, and its temperature.</summary>
     internal static (float Density, float Kelvin) Sample(in PlumeConstants plume, Vector3 place)

@@ -43,10 +43,11 @@ cbuffer PlumeDraw : register(b1)
 };
 Texture2D<float> SceneDepth : register(t0);
 
-// A ray across the jet needs the fewest steps, and one along its knots the most.
-static const int FewestSteps = 16;
+// A ray across the jet needs the fewest steps, and one along its knots or into its widening end the most.
+static const int FewestSteps = 6;
 static const int MostSteps = 32;
 static const float StepsPerKnot = 3;
+static const float StepsPerDoubling = 4;
 static const uint Sides = 8;
 static const float MaximumRadiance = 16384;
 static const float Turn = 6.28318531;
@@ -179,7 +180,7 @@ float4 PlumePS(PlumeVertex input) : SV_Target
     float start = plume.HullStart + plume.Spread * (o.z + from * ray.z);
     float ratio = (plume.HullStart + plume.Spread * (o.z + to * ray.z)) / start;
     bool even = abs(ratio - 1) < 0.01;
-    int steps = clamp((int)(FewestSteps + StepsPerKnot * abs((to - from) * ray.z) / plume.KnotSpacing), FewestSteps, MostSteps);
+    int steps = min(MostSteps, (int)(FewestSteps + StepsPerKnot * abs((to - from) * ray.z) / plume.KnotSpacing + StepsPerDoubling * abs(log2(ratio))));
     float growth = pow(ratio, 1.0 / steps);
     float near = 0;
     float grown = 1;
@@ -190,9 +191,13 @@ float4 PlumePS(PlumeVertex input) : SV_Target
         grown *= growth;
         float far = even ? (float)step / steps : (grown - 1) / (ratio - 1);
         float2 gas = Sample(plume, o + ray * (from + (to - from) * 0.5 * (near + far)));
-        float stays = exp(-plume.Opacity * gas.x * (to - from) * (far - near));
-        light += passes * (1 - stays) * Glow(gas.y);
-        passes *= stays;
+        // Turbulence leaves many places at the edge without gas.
+        [branch] if (gas.x > 0)
+        {
+            float stays = exp(-plume.Opacity * gas.x * (to - from) * (far - near));
+            light += passes * (1 - stays) * Glow(gas.y);
+            passes *= stays;
+        }
         near = far;
     }
     return float4(min(light * plume.Light, MaximumRadiance), 1 - passes) * plume.Visibility;
