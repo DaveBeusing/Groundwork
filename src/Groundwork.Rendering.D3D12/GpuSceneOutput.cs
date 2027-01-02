@@ -262,6 +262,7 @@ internal sealed unsafe partial class GpuDevice
 
     private void ReleaseSceneColorTarget()
     {
+        ReleaseSmokeTargets();
         _sceneColorTarget?.Dispose();
         _sceneColorTarget = null;
         _sceneImagePresented = _sceneImageInherited = false;

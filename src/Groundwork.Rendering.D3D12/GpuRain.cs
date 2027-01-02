@@ -81,6 +81,7 @@ internal sealed unsafe partial class GpuDevice
     private void DrawRain(ID3D12GraphicsCommandList* commands, GpuTarget target, in RenderScene scene)
     {
         var rain = scene.Rain!.Value;
+        rain = rain with { Light = Vector3.Min(rain.Light + LightningBolt.RainLight(scene.Lightning), new(RenderRain.MaximumRadiance)) };
         var projection = Matrix4x4.CreatePerspectiveFieldOfView(scene.VerticalFieldOfView,
             (float)target.Width / target.Height, scene.NearPlane, scene.FarPlane);
         var constants = RainStreaks.Prepare(rain, scene.View, projection, scene.VerticalFieldOfView, target.Height);
