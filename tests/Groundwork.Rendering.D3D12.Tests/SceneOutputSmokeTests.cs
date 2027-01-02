@@ -438,7 +438,7 @@ public sealed partial class PresentationSmokeTests
         Compare("behind the far plane", puff with { Position = new(60, 40, -400), RadiusMeters = 120 });
         RenderSmoke dark = puff with { Position = new(0.1f, 0.2f, -3.3f), Seed = 11, Albedo = new(0.15f) };
         AssertSameImage(Compare("two", puff, dark), Render(new([dark, puff])));
-        Compare("far away", puff with { Position = new(-8, 4, -60), RadiusMeters = 4 });
+        Compare("far away", puff with { Position = new(0, 18, -45), RadiusMeters = 5 });
         var open = scene;
         scene = open with { Fog = new(new(0.5f, 0.6f, 0.7f), 1, 5, 0.8f) };
         var clear = plain;
