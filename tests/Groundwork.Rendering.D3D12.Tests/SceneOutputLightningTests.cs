@@ -394,7 +394,7 @@ public sealed partial class PresentationSmokeTests
         var deck = new CloudLayers(42, Vector3.UnitX, new(MathF.Max(0, altitude - 25), 57, 1, 8, 55, 0, 0, 0), default, default);
         var sky = LayeredForegroundSky(natural) with { GroundFog = null, Aurora = null, CloudLayers = deck };
         // Ground in the dark takes a large gain. Clouds in front of it must not.
-        var camera = run.NaturalCamera(rise: -.3f) with { Sky = sky, Sunlight = new(Vector3.UnitY, Vector3.Zero, new(.02f)) };
+        var camera = run.NaturalCamera(rise: -.3f) with { Sky = sky, Sunlight = new(sky.SunDirection, Vector3.Zero, new(.02f)) };
         var aside = 9_500 * Vector3.Normalize(Vector3.Cross(camera.Forward, camera.Up));
         var flash = new RenderLightning([new RenderFlash(-aside, aside, 0, 3) { Bolt = false, Light = new(0.3f) }]) { Up = camera.Up };
         foreach (var temporal in new[] { false, true })
@@ -453,22 +453,26 @@ public sealed partial class PresentationSmokeTests
             Assert.AreEqual(0, Share(after.Pixels), .02, $"Trail in frame {frame}.");
         }
 
-        // Share of the light of the flash in the clouds that it lights, against a march of every pixel.
+        // Share of the light of the flash in the whole sky, against a march of every pixel. Neighbours give the light between the
+        // marched pixels, so a thin gap takes what a bright edge beside it loses. Counting lit pixels alone would miss the gap.
         double Share(OffscreenFrame image)
         {
-            double light = 0, expected = 0;
+            double light = 0, expected = 0, bounded = 0, most = 0;
             var pixels = 0;
             for (var y = 0; y < image.Height; y++)
             for (var x = 0; x < image.Width; x++)
             {
                 if (image.DepthAt(x, y) < 1) continue;
                 var change = bright.Pixels.ColorAt(x, y)[1] - dark.Pixels.ColorAt(x, y)[1];
+                var shown = image.ColorAt(x, y)[1] - settled.Pixels.ColorAt(x, y)[1];
+                expected += change;
+                light += shown;
                 if (change <= 8) continue;
                 pixels++;
-                expected += change;
-                light += image.ColorAt(x, y)[1] - settled.Pixels.ColorAt(x, y)[1];
+                most += change;
+                bounded += shown;
             }
-            Console.WriteLine($"LIGHTNING clouds: {pixels} pixels, {light / expected:F4} of the flash");
+            Console.WriteLine($"LIGHTNING clouds: {pixels} pixels, {light / expected:F4} of the flash in the sky, {bounded / most:F4} in lit pixels");
             Assert.IsGreaterThan(500, pixels);
             return light / expected;
         }
