@@ -94,3 +94,11 @@ tables need about 1 ms in the constructor.
 - The glow around the sun at the edge of the planet is not part of this.
 - The GPU time on the reference machine is not measured yet. The proposed limit is
   0.03 ms at 1920x1080.
+
+This command compares a prop that fills the image with and without the light, for plain props and for props with a
+material. It needs an exclusive measurement window and the developer mode of Windows:
+
+```powershell
+$env:GROUNDWORK_PLANET_LIGHT_SCREEN = '1'
+dotnet test tests/Groundwork.Rendering.D3D12.Tests -c Release --filter "FullyQualifiedName~OptInPlanetLightGpuScreen" --logger "console;verbosity=detailed"
+```

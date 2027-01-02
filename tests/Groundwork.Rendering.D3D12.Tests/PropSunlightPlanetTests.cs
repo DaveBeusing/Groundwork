@@ -425,4 +425,78 @@ public sealed partial class PresentationSmokeTests
         static VolumeCamera Lit(VolumeCamera camera, RenderPlanetLight? planet) =>
             camera with { Sunlight = new(-Vector3.UnitZ, new(.8f), new(.15f)), PlanetLight = planet };
     }
+
+    [TestMethod]
+    public void WarpPlanetLightGpuScreenComparesBothKindsOfProps() => MeasurePlanetLight(true);
+
+    /// <summary>Opt-in GPU comparison of props with and without the light of a planet. See docs/architecture/planet-light.md.</summary>
+    [TestMethod]
+    [TestCategory("WindowsDesktopSmoke")]
+    public void OptInPlanetLightGpuScreenEmitsPairedSamples()
+    {
+        var enabled = Environment.GetEnvironmentVariable("GROUNDWORK_PLANET_LIGHT_SCREEN");
+        if (string.IsNullOrEmpty(enabled)) Assert.Inconclusive("An explicit GPU measurement window and opt-in are required.");
+        Assert.AreEqual("1", enabled, "The diagnostic opt-in must be exactly 1.");
+        MeasurePlanetLight(false);
+    }
+
+    private static void MeasurePlanetLight(bool warp)
+    {
+        var light = LightFromBehindTheEye();
+        var (width, height) = warp ? (160, 90) : (1920, 1080);
+        const int warmup = 8;
+        var frames = warp ? 16 : 1000;
+        foreach (var material in new[] { false, true })
+        {
+            using var f = material ? new PropUvFixture(warp, debug: warp) : new PropUvFixture(warp, debug: warp, terrain: new([new(RenderMesh.Create([], []), Vector3.Zero)]), cells: PlainProp);
+            if (!warp) HoldStableClock(f.Gpu);
+            if (material) f.Publish(new(Vector3.One, 0.5f, .8f, 1, Vector3.Zero, 1));
+            var cut = material ? f.Capture() : null;
+            f.Gpu.EnablePropMeasurements(1);
+            List<double> without = [], with = [];
+            OffscreenFrame? dark = null, lit = null;
+            // Each second frame has the light, so that a slow drift hits both alike.
+            for (var i = 1; i <= warmup + frames; i++)
+            {
+                var image = f.DrawLit(cut, camera => camera with
+                {
+                    // The square prop fills the image.
+                    FieldOfView = .2f, TerrainShadows = false, PropSunlight = true, PlanetLight = i % 2 == 0 ? light : null,
+                }, width, height);
+                if (i % 2 == 0) lit = image;
+                else dark = image;
+                while (f.Gpu.TryCollectPropMeasurement(out var sample))
+                    if (sample.Sequence > warmup && sample.PropGpuMicroseconds is { } microseconds)
+                        (sample.Sequence % 2 == 0 ? with : without).Add(microseconds);
+            }
+            // Otherwise the numbers would show something else.
+            for (var y = 0; y < height; y += height / 9)
+                for (var x = 0; x < width; x += width / 16)
+                {
+                    Assert.IsLessThan(1f, dark!.DepthAt(x, y));
+                    Assert.IsGreaterThan(dark.ColorAt(x, y)[0], lit!.ColorAt(x, y)[0]);
+                }
+            Assert.IsGreaterThan(frames / 4, Math.Min(without.Count, with.Count));
+            var (before, after) = (PlanetPercentiles(without), PlanetPercentiles(with));
+            Console.WriteLine($"PLANET LIGHT SCREEN {(material ? "material" : "plain")}: {f.Gpu.Adapter.Description}, {width}x{height}, samples {without.Count}/{with.Count}, " +
+                FormattableString.Invariant($"without p50 {before.Middle:F1} us, p95 {before.High:F1} us, with p50 {after.Middle:F1} us, p95 {after.High:F1} us, more {after.Middle - before.Middle:F1} us"));
+        }
+
+        static D3D12PropCells PlainProp(Guid world)
+        {
+            var mesh = RenderMesh.Create([new(-1, -1, 0), new(1, -1, 0), new(1, 1, 0), new(-1, 1, 0)], [0, 1, 2, 0, 2, 3],
+                [0xff808080, 0xff808080, 0xff808080, 0xff808080]);
+            var cells = new D3D12PropCells(new(1, 1, 1, 1, 2), 1, 42, 1, [new(new(1, 1, 2, 40, 20, 24), mesh, mesh)]);
+            cells.Publish(new(world, 1, 1, 1), [default]);
+            Assert.AreEqual(PropCellResult.Accepted, cells.TryRequest(default, 1, out var request));
+            Assert.AreEqual(PropCellResult.Accepted, cells.TryStage(request, new(0, 0, -5), [new(0, 0, Vector3.Zero, Quaternion.Identity, 1, uint.MaxValue)]));
+            return cells;
+        }
+
+        static (double Middle, double High) PlanetPercentiles(List<double> values)
+        {
+            values.Sort();
+            return (values[values.Count / 2], values[values.Count * 95 / 100]);
+        }
+    }
 }
