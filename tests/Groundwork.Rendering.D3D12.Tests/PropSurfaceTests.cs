@@ -150,7 +150,7 @@ public sealed partial class PresentationSmokeTests
                 new[] { first, second, first, (byte)128 }.CopyTo(source, 18 + (y * size + x) * 4);
             }
             Assert.AreEqual(TextureCookError.None, TextureCooker.CookTga32(source, new(TextureColorSpace.Linear, TextureSemantic.Data, 6),
-                new(source.Length, source.Length, 2 * source.Length, size, 6), out var texture));
+                new(source.Length, 2 * source.Length, 2 * source.Length, size, 6), out var texture));
             return texture!;
         }
     }
