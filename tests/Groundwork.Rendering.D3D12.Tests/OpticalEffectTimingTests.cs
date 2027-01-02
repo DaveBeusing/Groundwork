@@ -52,7 +52,7 @@ public sealed partial class PresentationSmokeTests
             Assert.AreEqual("warp", report.RootElement.GetProperty("adapterKind").GetString());
             var timings = report.RootElement.GetProperty("timings").EnumerateArray().ToArray();
             // Five globe views include temporal layers; closed ice, lake, grain and cliffs add four rows.
-            Assert.HasCount(52 + 5 * 4 + 4, timings);
+            Assert.HasCount(53 + 5 * 4 + 4, timings);
             foreach (var timing in timings)
             {
                 var effect = timing.GetProperty("Effect").GetString()!;
@@ -74,7 +74,7 @@ public sealed partial class PresentationSmokeTests
                     timing.GetProperty("MedianWaterMicroseconds").GetDouble() > 0, effect);
                 Assert.AreEqual(effect.StartsWith("layers-particles", StringComparison.Ordinal), timing.GetProperty("MedianParticlesMicroseconds").GetDouble() > 0, effect);
                 Assert.AreEqual(effect is "ground-occlusion" or "ground-near-light", timing.GetProperty("MedianOcclusionMicroseconds").GetDouble() > 0, effect);
-                Assert.AreEqual(effect == "ground-bounced", timing.GetProperty("MedianBouncedLightMicroseconds").GetDouble() > 0, effect);
+                Assert.AreEqual(effect.StartsWith("ground-bounced", StringComparison.Ordinal), timing.GetProperty("MedianBouncedLightMicroseconds").GetDouble() > 0, effect);
                 Assert.AreEqual(effect == "ground-temporal", timing.GetProperty("MedianTemporalMicroseconds").GetDouble() > 0, effect);
                 Assert.AreEqual(effect == "layers-engines", timing.GetProperty("MedianPlumesMicroseconds").GetDouble() > 0, effect);
                 Assert.AreEqual(effect == "ground-lamp-shadows", timing.GetProperty("MedianLampShadowMicroseconds").GetDouble() > 0, effect);
@@ -552,6 +552,7 @@ public sealed partial class PresentationSmokeTests
             new("ground-textures-small-scattered", air, Ground: true, Grain: true, Textures: true, Scattered: true, Small: true),
             new("ground-occlusion", air, Ground: true, Occlusion: true),
             new("ground-bounced", air, Ground: true, Bounced: true),
+            new("ground-bounced-lamps", air, Ground: true, Bounced: true, Lamps: true),
             new("ground-near-light", air, Ground: true, NearLight: true),
             new("ground-temporal", air with { Optical = air.Optical!.Value with { ClearDepthIsSky = true } }, Ground: true, Temporal: true),
             new("ground-grain-shadow", layers, Ground: true, Grain: true, Shadow: true),

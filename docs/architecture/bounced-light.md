@@ -11,6 +11,8 @@ and its pixels do not change. [#621](https://github.com/DaveBeusing/Groundwork/i
 - **Strength:** 0 to 1, how much of the even light it replaces.
 - **Sunlight** is needed. `Direct` lights the ground that gives light back, `Ambient` is the light of an open sky, and
   `PropGroundReflectance` tells what comes from below the horizon. A lamp at the eye (`EyeRangeMeters`) counts like the sun.
+- **Lamps:** of `RenderScene.Lamps` the one that is strongest at the eye gives light back too, such as a head lamp, with its range and
+  cone. The others light the ground as before and add nothing here. Ground stops its light, also without `CastsShadow`.
 - **`D3D12DiagnosticsOptions.BouncedLight`** prepares the surface with every terrain generation. Without it the
   camera value has no effect.
 
@@ -59,22 +61,25 @@ image with it. Portable tests compare the reference with exact light paths throu
 The ranges cover sun and sky only, several places on the grid, among them walls exactly on whole metres, and random
 turns of the scene. The absolute error in the room is small: the exact light there is 3 to 4 % of the open sky. A
 closed room takes at most 0.1 % of the light outside through its walls of one metre in the mean, and 2.6 % at its worst face. After a dig the
-light has reached 72 % after 10 frames and 97 % after 30.
+light has reached 72 % after 10 frames and 97 % after 30. A lamp in a closed room is 5 to 10 % too bright in the mean, and 10 to 12 % off per face.
 
 ## Cost
 
 - **GPU memory:** about 9 MiB with two frames in flight, in the `Terrain` ledger. The first frame with the effect creates it. If that
   fails, the renderer goes on with the even light and does not try again.
-- **GPU time:** not measured yet. The proposed limits are 0.60 ms for the update and 0.20 ms for reading it, at 1920x1080 on the
-  reference laptop. `benchmarks/Measure-OpticalEffects.ps1` reports the update as `bouncedLightUs` in the effect
-  `ground-bounced`, and `terrainUs` there against `ground` shows the reading. Above the limit the rays get halved once.
-  If that is not enough, it stays opt-in.
+- **GPU time:** the proposed limits are 0.60 ms for the update and 0.20 ms for reading it, at 1920x1080 on the reference laptop. On
+  2 January 2027 it took 0.30 ms for the update and 0.20 ms for reading, a little above the limit. Since then probes that add less than
+  a hundredth are not read, which is not measured yet, and neither is the lamp. `benchmarks/Measure-OpticalEffects.ps1` reports the update as
+  `bouncedLightUs` in the effect `ground-bounced`, and `terrainUs` there against `ground` shows the reading. `ground-bounced-lamps`
+  adds the lamp: compare it with `ground-lamps`. Above the limit the rays get halved once. If that is not enough, it stays opt-in.
 
 ## Limits
 
 - **Closed rooms with walls of one metre seen from far away:** single faces can be much too bright. With the eye 22 m away, 22 of
   60 random rooms had at least one face above 5 % of the sky light, 71 of 17,280 faces in all. The brightest reached about 95 %.
   From 8 m or from inside it was 3 rooms and at most 12 %. About half of these faces see no known probe and take the even light.
+- **Turning lamps:** the light of a head lamp comes back about 20 frames later, so a fast turn of the head shows it as a soft glow
+  that follows.
 - **Cascades:** the issue proposed 32 x 16 x 32 probes at 1, 4 and 16 m. Up is not an axis of the grid on a planet, so all
   axes have the same size, and the surface ends at 64 m anyway.
 - Beyond the window a ray sees the sky or, below the horizon, even ground. The far side of a hill does not darken anything.
