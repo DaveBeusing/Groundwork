@@ -336,7 +336,8 @@ internal sealed unsafe partial class GpuDevice
                     _volumeOpticalPreparationFailed = true;
                     return null;
                 }
-                commands->SetPipelineState(_propPipeline);
+                SelectPropReceiver(scene);
+                commands->SetPipelineState(OpaquePropPipeline);
                 var references = BindPropConstants(commands, constants);
                 _propTiming?.PropEdge(commands, transparent: false, end: false);
                 draws = DrawPropGroups(commands, stream, count, references, transparent: false, constants, scene);
@@ -348,8 +349,11 @@ internal sealed unsafe partial class GpuDevice
                         return new DeferredPropDraw(stream, transparentConstants, count, draws);
                     _propTiming?.TraceAllocationPhase(PropAllocationPhase.TransparentDrawStart);
                     _propTiming?.PropEdge(commands, transparent: true, end: false);
-                    if (constants != transparentConstants)
+                    if (constants != transparentConstants || _propsReceive)
+                    {
+                        _propsReceive = false;
                         BindPropConstants(commands, transparentConstants);
+                    }
                     draws += DrawTransparentPropGroups(commands, stream, count, references, transparentConstants);
                     _propTiming?.PropEdge(commands, transparent: true, end: true);
                     _propTiming?.TraceAllocationPhase(PropAllocationPhase.TransparentDrawEnd);
@@ -447,7 +451,8 @@ internal sealed unsafe partial class GpuDevice
             if (pending.Count != 0)
             {
                 ObserveUse(target.Buffer); ObserveUse(_depth); ObserveUse(_propData); ObserveUse(_propGeometry);
-                commands->SetPipelineState(_propPipeline);
+                SelectPropReceiver(scene);
+                commands->SetPipelineState(OpaquePropPipeline);
                 var references = BindPropConstants(commands, constants);
                 int draws = DrawPropGroups(commands, pending.Stream, pending.Count, references, false, constants, scene);
                 RecordPropStatistics(pending.OpaqueDraws + draws, pending.Count);
@@ -480,6 +485,7 @@ internal sealed unsafe partial class GpuDevice
         ObserveUse(_propGeometry);
         // The original recording owns these references. A stale view is rejected
         // by the same submission check as the opaque prop draws.
+        _propsReceive = false;
         var references = BindPropConstants(commands, pending.Constants);
         var draws = DrawTransparentPropGroups(commands, pending.Stream, pending.Count, references, pending.Constants);
         RecordPropStatistics(pending.OpaqueDraws + draws, pending.Count);
@@ -502,12 +508,15 @@ internal sealed unsafe partial class GpuDevice
 
     private ulong BindPropConstants(ID3D12GraphicsCommandList* commands, in DrawConstants constants)
     {
-        commands->SetGraphicsRootSignature(_propRoot);
+        if (_propsReceive)
+            BindPropReceiver(commands);
+        else
+            commands->SetGraphicsRootSignature(_propRoot);
         fixed (DrawConstants* data = &constants)
             commands->SetGraphicsRoot32BitConstants(0, FrameConstantCount, data, 0);
         var address = _propData->GetGPUVirtualAddress();
         commands->SetGraphicsRootShaderResourceView(1, address);
-        BindPropCloudShadow(commands, 3);
+        BindPropCloudShadow(commands, PropCloudTable);
         return address + (uint)_propPayloadCapacity;
     }
 
@@ -573,7 +582,7 @@ internal sealed unsafe partial class GpuDevice
                 }
                 if (!useMaterial && previousMaterial)
                 {
-                    commands->SetPipelineState(transparent ? _transparentPropPipeline : _propPipeline);
+                    commands->SetPipelineState(transparent ? _transparentPropPipeline : OpaquePropPipeline);
                     BindPropConstants(commands, constants);
                 }
                 previousMaterial = useMaterial;
@@ -1002,6 +1011,7 @@ internal sealed unsafe partial class GpuDevice
         Release(_transparentPropPipeline);
         Release(_propRoot);
         ReleasePropFade();
+        ReleasePropReceiver();
         _propMapped = null;
         _propGeometryMapped = null;
         _propAttributeViews = null;
