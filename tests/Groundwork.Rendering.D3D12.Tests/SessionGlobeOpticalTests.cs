@@ -313,6 +313,133 @@ public sealed partial class PresentationSmokeTests
         return pixels;
     }
 
+    // The lens gives a pixel the size that it has in a game.
+    [TestMethod, TestCategory("WindowsDesktopSmoke")]
+    [DataRow(125f, -.32f)]
+    [DataRow(300f, -.6f)]
+    public void WarpVolumeAuroraSceneOutputSessionGlobeTakesCloudsOverTheGroundFromTheLastFrames(float altitude, float slope)
+    {
+        const float field = .13f;
+        using var gpu = SessionGlobeDevice();
+        var full = RenderSessionGlobe(gpu, View(0, temporal: false), D3D12OpticalStatus.ReadyRasterForeground);
+        var first = RenderSessionGlobe(gpu, View(0), D3D12OpticalStatus.ReadyRasterForeground);
+        Assert.IsFalse(gpu.TemporalCloudHistoryUsedForTests);
+        int ground = 0, soft = 0;
+        for (var y = 0; y < full.Height; y++)
+        for (var x = 0; x < full.Width; x++)
+        {
+            if (full.DepthAt(x, y) == 1) continue;
+            ground++;
+            if (!full.ColorAt(x, y).SequenceEqual(first.ColorAt(x, y))) soft++;
+        }
+        Console.WriteLine($"SESSION GLOBE TEMPORAL {altitude}: ground={ground}; soft={soft}");
+        Assert.IsGreaterThan(full.Width * full.Height / 2, ground);
+        Assert.IsGreaterThan(ground / 20, soft, "Ground must take its clouds from the marched quarter of the pixels.");
+
+        var settled = first;
+        for (var frame = 0; frame < 4; frame++)
+        {
+            settled = RenderSessionGlobe(gpu, View(0), D3D12OpticalStatus.ReadyRasterForeground);
+            Assert.IsTrue(gpu.TemporalCloudHistoryUsedForTests);
+        }
+        Assert.IsTrue(gpu.TemporalGroundMarchedForTests);
+        SaveVolumeSeamEvidence(first, settled, $"session-globe-temporal-{altitude:0}");
+        var start = CompareTemporalClouds($"globe first {altitude}", full, first);
+        var exact = CompareTemporalClouds($"globe settled {altitude}", full, settled);
+        Assert.IsLessThan(start.Mean, exact.Mean);
+        Assert.IsLessThanOrEqualTo(.1, exact.Mean);
+        Assert.IsLessThanOrEqualTo(4, exact.Percentile);
+
+        // A slow descent. The frames continue the still view.
+        OffscreenFrame moved = settled;
+        for (var frame = 1; frame <= 5; frame++)
+        {
+            moved = RenderSessionGlobe(gpu, View(frame), D3D12OpticalStatus.ReadyRasterForeground);
+            Assert.IsTrue(gpu.TemporalCloudHistoryUsedForTests);
+        }
+        var moving = CompareTemporalClouds($"globe moving {altitude}",
+            RenderSessionGlobe(gpu, View(5, temporal: false), D3D12OpticalStatus.ReadyRasterForeground), moved);
+        Assert.IsLessThan(start.Mean, moving.Mean, "The last frames must improve a slowly moving view.");
+        CloseFilteringDevice(gpu);
+
+        RenderFrame View(int frame, bool temporal = true)
+        {
+            var view = WithGlobeLayers(SessionGlobeFrame(altitude - .05f * frame, slope, field), GlobeLayers);
+            return temporal ? view with { Sky = WithTemporalClouds(view.Sky!.Value) } : view;
+        }
+    }
+
+    // The second view is the one towards the limb whose single pixels failed before: 18.5 degrees down.
+    [TestMethod, TestCategory("WindowsDesktopSmoke")]
+    [DataRow(-.4f, .13f, 4)]
+    [DataRow(-.3346f, .147f, 8)]
+    public void WarpVolumeAuroraSceneOutputSessionGlobeKeepsTheTemporalGroundSilhouette(float slope, float field, int leastGround)
+    {
+        using var gpu = SessionGlobeDevice();
+        var view = WithGlobeLayers(SessionGlobeFrame(300, slope, field), GlobeLayers);
+        var full = RenderSessionGlobe(gpu, view, D3D12OpticalStatus.ReadyRasterForeground);
+        var temporal = view with { Sky = WithTemporalClouds(view.Sky!.Value) };
+        var settled = RenderSessionGlobe(gpu, temporal, D3D12OpticalStatus.ReadyRasterForeground);
+        for (var frame = 0; frame < 4; frame++)
+        {
+            settled = RenderSessionGlobe(gpu, temporal, D3D12OpticalStatus.ReadyRasterForeground);
+            Assert.IsTrue(gpu.TemporalCloudHistoryUsedForTests);
+        }
+        var ground = 0;
+        for (var y = 0; y < full.Height; y++)
+        for (var x = 0; x < full.Width; x++)
+            if (full.DepthAt(x, y) < 1) ground++;
+        Assert.IsGreaterThan(full.Width * full.Height / leastGround, ground);
+        Assert.IsLessThan(full.Width * full.Height * 3 / 4, ground, "The view must cross the limb.");
+        // Each of the four frames marches other pixels, so each can lose a value.
+        for (var frame = 0; frame < 4; frame++)
+        {
+            if (frame > 0) settled = RenderSessionGlobe(gpu, temporal, D3D12OpticalStatus.ReadyRasterForeground);
+            var difference = CompareTemporalClouds($"globe ground silhouette {slope} {frame}", full, settled, groundOnly: true);
+            Assert.IsLessThanOrEqualTo(.1, difference.Mean);
+            Assert.IsLessThanOrEqualTo(4, difference.Percentile);
+        }
+        SaveVolumeSeamEvidence(full, settled, $"session-globe-temporal-silhouette{slope * 100:0}");
+        CloseFilteringDevice(gpu);
+    }
+
+    // The lowest layer begins at 82 m. Below it the ground marches itself in full.
+    [TestMethod, TestCategory("WindowsDesktopSmoke")]
+    public void WarpVolumeAuroraSceneOutputSessionGlobeKeepsItsHistoryThroughTheCloudBase()
+    {
+        using var gpu = SessionGlobeDevice();
+        RenderSessionGlobe(gpu, View(26), D3D12OpticalStatus.ReadyRasterForeground);
+        var below = RenderSessionGlobe(gpu, View(26), D3D12OpticalStatus.ReadyRasterForeground);
+        Assert.IsTrue(gpu.TemporalCloudHistoryUsedForTests);
+        Assert.IsFalse(gpu.TemporalGroundMarchedForTests);
+        var full = RenderSessionGlobe(gpu, View(26, temporal: false), D3D12OpticalStatus.ReadyRasterForeground);
+        var ground = 0;
+        for (var y = 0; y < full.Height; y++)
+        for (var x = 0; x < full.Width; x++)
+        {
+            if (full.DepthAt(x, y) == 1) continue;
+            ground++;
+            for (var channel = 0; channel < 3; channel++)
+                Assert.AreEqual(full.ColorAt(x, y)[channel], below.ColorAt(x, y)[channel], 1, $"Ground at ({x},{y}).");
+        }
+        Assert.IsGreaterThan(1000, ground);
+
+        RenderSessionGlobe(gpu, View(81.9f), D3D12OpticalStatus.ReadyRasterForeground);
+        foreach (var (altitude, marches) in new[] { (81.95f, false), (82.05f, true), (82.1f, true), (81.95f, false) })
+        {
+            RenderSessionGlobe(gpu, View(altitude), D3D12OpticalStatus.ReadyRasterForeground);
+            Assert.IsTrue(gpu.TemporalCloudHistoryUsedForTests, $"{altitude}");
+            Assert.AreEqual(marches, gpu.TemporalGroundMarchedForTests, $"{altitude}");
+        }
+        CloseFilteringDevice(gpu);
+
+        static RenderFrame View(float altitude, bool temporal = true)
+        {
+            var view = WithGlobeLayers(SessionGlobeFrame(altitude, -.1f), GlobeLayers);
+            return temporal ? view with { Sky = WithTemporalClouds(view.Sky!.Value) } : view;
+        }
+    }
+
     [TestMethod, TestCategory("WindowsDesktopSmoke")]
     [DataRow(true)]
     [DataRow(false)]
@@ -320,6 +447,7 @@ public sealed partial class PresentationSmokeTests
     {
         string[] shared = ["SceneOutput.ps.dxil", "SceneColor.VolumeOptical.ps.dxil", "SceneColor.Preview.Sky.ps.dxil",
             .. layers ? ["CloudColumns.cs.dxil", "CloudBulges.cs.dxil", "SceneColor.TemporalCloudTrace.ps.dxil",
+                "SceneColor.TemporalCloudTraceGround.ps.dxil",
                 "SceneColor.TemporalCloudResolve.ps.dxil", "SceneColor.VolumeForegroundOpticalTemporal.ps.dxil"]
                 : (string[])["SceneColor.VolumeForegroundOptical.ps.dxil"]];
         var frame = SessionGlobeFrame(125, -.3f);
@@ -390,9 +518,8 @@ public sealed partial class PresentationSmokeTests
         }
     }
 
-    private static RenderFrame SessionGlobeFrame(float altitude, float slope)
+    private static RenderFrame SessionGlobeFrame(float altitude, float slope, float field = 1.05f)
     {
-        const float field = 1.05f;
         var up = Vector3.Normalize(new(.2f, 1, .3f));
         var east = Vector3.Normalize(Vector3.Cross(up, Vector3.UnitZ));
         var eye = up * (GlobeRadius + altitude);
