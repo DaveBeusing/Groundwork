@@ -11,6 +11,10 @@ internal readonly record struct LightningPoint(Vector3 Place, float Width, Vecto
 [StructLayout(LayoutKind.Sequential)]
 internal readonly record struct LightningGlow(Vector3 Middle, float SquaredReach, Vector3 Light, float Unused);
 
+/// <summary>The light of one flash in cloud layers, as LayeredClouds.hlsli reads it. Lengths are planet radii.</summary>
+[StructLayout(LayoutKind.Sequential)]
+internal readonly record struct CloudFlash(Vector4 Start, Vector4 Way, Vector4 Light);
+
 /// <summary>Way, strokes and light of lightning. Lightning.hlsl repeats the light.</summary>
 internal static class LightningBolt
 {
@@ -120,6 +124,43 @@ internal static class LightningBolt
                 result[count++] = new((flash.Start + flash.End) / 2, (flash.End - flash.Start).LengthSquared(), light, 0);
         }
         return count;
+    }
+
+    /// <summary>The flashes that light cloud layers, and their number. The camera is the only place that the scene and the sky share.</summary>
+    internal static int InClouds(RenderLightning lightning, in Matrix4x4 view, in RenderSky sky, Span<CloudFlash> result)
+    {
+        var forward = Vector3.Normalize(sky.Forward);
+        var right = Vector3.Normalize(Vector3.Cross(forward, sky.Up));
+        var up = Vector3.Cross(right, forward);
+        var count = 0;
+        foreach (ref readonly var flash in lightning.Flashes.AsSpan())
+        {
+            // The composite multiplies by the exposure. So a dense cloud beside the flash is as bright as a white wall there.
+            var light = flash.Light * (lightning.Level(flash) / sky.Optical!.Value.Exposure);
+            if (light == Vector3.Zero)
+                continue;
+            var start = Turned(flash.Start, view);
+            var way = (Turned(flash.End, view) - start) / sky.PlanetRadiusMeters;
+            result[count++] = new(new((sky.EyeMeters + start) / sky.PlanetRadiusMeters, 0), new(way, 1 / way.LengthSquared()), new(light, 0));
+        }
+        return count;
+
+        // View space looks along negative z.
+        Vector3 Turned(Vector3 place, in Matrix4x4 view)
+        {
+            var seen = Vector3.TransformNormal(place, view);
+            return right * seen.X + up * seen.Y - forward * seen.Z;
+        }
+    }
+
+    /// <summary>Light of a flash per unit of extinction in a cloud, at a position in planet radii.</summary>
+    internal static Vector3 InCloud(in CloudFlash flash, Vector3 position)
+    {
+        var way = new Vector3(flash.Way.X, flash.Way.Y, flash.Way.Z);
+        var away = position - new Vector3(flash.Start.X, flash.Start.Y, flash.Start.Z);
+        away -= way * Math.Clamp(Vector3.Dot(away, way) * flash.Way.W, 0, 1);
+        var share = 1 / (1 + 4 * flash.Way.W * away.LengthSquared());
+        return new Vector3(flash.Light.X, flash.Light.Y, flash.Light.Z) * (share * share);
     }
 
     /// <summary>Light of a flash on a surface. Most comes straight from the bolt, and some from the clouds that it lights.</summary>

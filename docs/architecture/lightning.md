@@ -22,12 +22,21 @@ One to three strokes follow each other within 0.3 s, and each fades within a few
 
 The pass follows the finished scene. It finds the place and the slope of each pixel from the depth and multiplies the image by the light of the flash over the light of sun and sky. So every surface takes the flash with its own color, and no terrain or prop shader changes. The light falls with the distance to the middle of the bolt. Rain and snow add the light at the camera.
 
+## Clouds
+
+Each flash adds one light to the march of the [cloud layers](cloud-layers.md). No second march and no sample is added. Droplets scatter the light so often that it reaches a place from all sides. So it has no direction and no shadow, and fades with the distance to the line from start to end: a quarter is left at half its length, a twenty-fifth at its whole length. A dense cloud right beside the flash is as bright as a white surface there. Nearer clouds stand dark in front of it.
+
+`LightningBolt.InClouds` and `InCloud` are the CPU reference of `LayeredFlashLight`. Without a flash the constants are as before, and a count of zero skips the light.
+
+`TemporalCloudLayers` keeps three of four pixels from the last frame. In the frames of a flash and the first one after it, the light of these pixels comes from the pixels that this frame marched. Only the detail of the last frame stays, and where the light changes a lot, not even that. So a flash is there at once and leaves no trail, and the clouds around it stay sharp.
+
 ## Limits
 
-- Clouds and sky do not light up yet. That step adds one light to the march of the cloud layers.
+- Only `RenderSky.CloudLayers` lights up. `RenderSky.Clouds`, air and ground fog stay dark.
+- The shade of a cloud does not hide the flash from another one behind it.
 - Ground in shadow counts as lit by the sun, so it takes up too little of the flash by day.
 - Haze in front of the ground brightens together with it.
 - Far away, one step of the depth is larger than a pixel, and the ground counts as level.
 - Clouds never cover a bolt. `HiddenPart` is the only veil.
 
-Proposed limit on the reference laptop: 0.10 ms at 1920 x 1080 during a flash and nothing between flashes. `lightningUs` of `benchmarks/Measure-OpticalEffects.ps1` reports it.
+Proposed limit on the reference laptop: 0.10 ms at 1920 x 1080 during a flash and nothing between flashes. `lightningUs` of `benchmarks/Measure-OpticalEffects.ps1` reports the pass. The light in the clouds is part of the times of the cloud march.

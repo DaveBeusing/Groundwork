@@ -16,6 +16,35 @@ static const float LayeredOpaque = 0.004;  // transmission, one display step
 static const float LayeredDim = 0.07;      // transmission below which a cloud keeps its last optical depth to the sun
 static const float LayeredFill = 0.03;     // transmission below which a dense cloud counts as endless
 
+// Lengths are planet radii. LightningBolt.InClouds is the twin.
+struct LayeredFlash
+{
+    float4 Start; // first end of the flash
+    float4 Way;   // to the other end, inverse of its squared length
+    float4 Light; // that a dense cloud beside the flash sends on
+};
+// Bound to other constants while CloudFlashes.x is zero.
+cbuffer LayeredFlashFrame : register(b2)
+{
+    LayeredFlash LayeredFlashes[4];
+}
+
+// Light per unit of extinction. A cloud scatters it so often that it comes from everywhere, so it has no direction and no
+// shadow: it fades with the distance to the flash alone.
+float3 LayeredFlashLight(float3 position)
+{
+    float3 light = 0;
+    [loop] for (uint index = 0; index < CloudFlashes.x; index++)
+    {
+        LayeredFlash flash = LayeredFlashes[index];
+        float3 away = position - flash.Start.xyz;
+        away -= flash.Way.xyz * saturate(dot(away, flash.Way.xyz) * flash.Way.w);
+        float share = 1 / (1 + 4 * flash.Way.w * dot(away, away));
+        light += flash.Light.rgb * (share * share);
+    }
+    return light;
+}
+
 struct LayeredMedia
 {
     OpticalSegment whole;
@@ -56,6 +85,7 @@ void LayeredAccumulate(inout LayeredMedia media, float3 position, float cloud, f
         [branch] if (any(sun > 0) && (media.depthToSun < 0 || any(media.whole.transmission > LayeredDim)))
             media.depthToSun = CloudLayersDepthToSun(CloudStack, CloudColumns, position, SunEnergy.xyz, CloudSky.w, clamp(CloudIdentity.w & 255u, 1u, 8u));
         scattering += cloud * CloudLayersLight(CloudStack, position, mu, max(media.depthToSun, 0), sun, CloudSky.rgb, CloudSun.w);
+        [branch] if (CloudFlashes.x > 0) scattering += cloud * LayeredFlashLight(position);
         extinction += cloud;
     }
     else media.depthToSun = -1;

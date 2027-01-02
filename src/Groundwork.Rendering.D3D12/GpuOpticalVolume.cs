@@ -17,6 +17,8 @@ internal sealed unsafe partial class GpuDevice
     private const int VolumePrefixPlaneOffset = 768;
     private const int VolumeCloudConstantOffset = 432;
     // Fills the constant slice up to its end.
+    // The third value of the cloud constants, which layers leave empty.
+    private const int VolumeCloudFlashOffset = VolumeCloudConstantOffset + 32;
     private const int VolumeCloudLayerOffset = VolumeOpticalConstantStride - CloudLayerConstants.Bytes;
     private readonly bool _volumeOpticalOnly;
     private ID3D12Resource* _volumeOpticalColor;
@@ -309,11 +311,11 @@ internal sealed unsafe partial class GpuDevice
     private ID3D12RootSignature* CreateVolumeOpticalRoot(bool reducedClouds = false, bool temporalClouds = false, bool cloudNoise = false)
     {
         // The temporal root adds the marched values at t2, the last or current frame at t5 and its own root constants.
-        // The roots of cloud layers end with a table of the noise textures at t7 and t8.
+        // The roots of cloud layers end with a table of the noise textures at t7 and t8 and the flashes at b2.
         var tables = temporalClouds ? 4u : reducedClouds ? 3u : 2u;
         var count = tables + 1;
         D3D12_DESCRIPTOR_RANGE* ranges = stackalloc D3D12_DESCRIPTOR_RANGE[5];
-        D3D12_ROOT_PARAMETER* parameters = stackalloc D3D12_ROOT_PARAMETER[7];
+        D3D12_ROOT_PARAMETER* parameters = stackalloc D3D12_ROOT_PARAMETER[8];
         parameters[0] = new() { ParameterType = D3D12_ROOT_PARAMETER_TYPE.D3D12_ROOT_PARAMETER_TYPE_CBV };
         for (uint index = 0; index < tables; index++)
         {
@@ -349,6 +351,11 @@ internal sealed unsafe partial class GpuDevice
             {
                 ParameterType = D3D12_ROOT_PARAMETER_TYPE.D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE,
                 DescriptorTable = new() { NumDescriptorRanges = 1, pDescriptorRanges = &ranges[tables] },
+                ShaderVisibility = D3D12_SHADER_VISIBILITY.D3D12_SHADER_VISIBILITY_PIXEL,
+            };
+            parameters[count++] = new()
+            {
+                ParameterType = D3D12_ROOT_PARAMETER_TYPE.D3D12_ROOT_PARAMETER_TYPE_CBV, Descriptor = new() { ShaderRegister = 2 },
                 ShaderVisibility = D3D12_SHADER_VISIBILITY.D3D12_SHADER_VISIBILITY_PIXEL,
             };
             for (uint index = 0; index < CloudNoiseTextures; index++) samplers[index] = CloudNoiseSampler(index);
@@ -413,6 +420,8 @@ internal sealed unsafe partial class GpuDevice
         if (frame.Sky.Value.CloudLayers is { } layers)
             *(CloudLayerConstants*)(constants + VolumeCloudLayerOffset) = CloudLayerConstants.Create(layers, radius);
         if (frame.Sky.Value.HasClouds) *(CloudConstants*)(constants + VolumeCloudConstantOffset) = PrepareCloudConstants(frame.Sky.Value);
+        _cloudFlashes = frame.Sky.Value.CloudLayers.HasValue ? WriteCloudFlashes(frame) : 0;
+        if (_cloudFlashes != 0) *(uint*)(constants + VolumeCloudFlashOffset) = _cloudFlashes;
         ObserveUse(_volumeOpticalConstants);
         // Null while the volume sky blends directly over the linear scene target, which is already bound for writing.
         var source = _recordingVolumeForeground ? _opticalColor : _volumeOpticalColor;
@@ -467,6 +476,7 @@ internal sealed unsafe partial class GpuDevice
         }
         if (_recordingTemporalClouds) BindTemporalClouds(commands, TemporalCloudOutput);
         else if (frame.Sky.Value.CloudLayers.HasValue) commands->SetGraphicsRootDescriptorTable(3, CloudNoiseTable(0));
+        if (frame.Sky.Value.CloudLayers.HasValue) BindCloudFlashes(commands, _recordingTemporalClouds ? 7u : 4u, frameConstants);
         commands->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY.D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
         RecordSkyDraw(commands, 1);
         RecordTransition(commands, _depth, D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE,

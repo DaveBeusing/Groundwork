@@ -107,7 +107,7 @@ percent, which is within the noise of that device.
 ## Not covered
 
 - Native D3D12 output and installed game use.
-- Shafts of light, softer ambient light below a deck, rain below a cloud and lightning.
+- Shafts of light, softer ambient light below a deck and rain below a cloud. [Lightning](lightning.md) lights the layers from inside.
 - Absorption by the drop size and colour of real clouds. All wavelengths have the same extinction.
 
 ## Sources

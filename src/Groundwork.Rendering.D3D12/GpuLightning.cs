@@ -9,7 +9,8 @@ namespace Groundwork.Rendering.D3D12;
 /// <summary>Bolts, and the light of their flashes on the ground.</summary>
 internal sealed unsafe partial class GpuDevice
 {
-    private static readonly int s_lightningPointOffset = (sizeof(LightningFrameConstants) + RenderLightning.Maximum * sizeof(LightningGlow) + 255) & ~255;
+    private static readonly int s_cloudFlashOffset = (sizeof(LightningFrameConstants) + RenderLightning.Maximum * sizeof(LightningGlow) + 255) & ~255;
+    private static readonly int s_lightningPointOffset = (s_cloudFlashOffset + RenderLightning.Maximum * sizeof(CloudFlash) + 255) & ~255;
     private static readonly int s_lightningStride = (s_lightningPointOffset + RenderLightning.Maximum * LightningBolt.Points * sizeof(LightningPoint) + 255) & ~255;
     private ID3D12RootSignature* _lightningRoot;
     private ID3D12PipelineState* _boltPipeline;
@@ -17,6 +18,7 @@ internal sealed unsafe partial class GpuDevice
     private ID3D12Resource* _lightningConstants;
     private byte* _lightningMapped;
     private bool _lightningUnavailable;
+    private uint _cloudFlashes;
 
     [StructLayout(LayoutKind.Sequential)]
     private readonly record struct LightningFrameConstants(Matrix4x4 ToClip, Vector3 Right, float NearTimesFar, Vector3 Rise, float Far,
@@ -54,6 +56,23 @@ internal sealed unsafe partial class GpuDevice
             ReleaseLightning();
             return false;
         }
+    }
+
+    /// <summary>Returns the number of flashes that light the layers of this frame.</summary>
+    private uint WriteCloudFlashes(in RenderFrame frame)
+    {
+        if (_lightningMapped == null || frame.Scene is not { Lightning: { Visible: true } lightning } scene)
+            return 0;
+        return (uint)LightningBolt.InClouds(lightning, scene.View, frame.Sky!.Value,
+            new Span<CloudFlash>(_lightningMapped + _nextFrame * s_lightningStride + s_cloudFlashOffset, RenderLightning.Maximum));
+    }
+
+    /// <summary>Every root argument needs an address. Without a flash no shader reads it.</summary>
+    private void BindCloudFlashes(ID3D12GraphicsCommandList* commands, uint parameter, ulong unread)
+    {
+        if (_cloudFlashes != 0) ObserveUse(_lightningConstants);
+        commands->SetGraphicsRootConstantBufferView(parameter, _cloudFlashes == 0 ? unread
+            : _lightningConstants->GetGPUVirtualAddress() + (ulong)(_nextFrame * s_lightningStride + s_cloudFlashOffset));
     }
 
     private void DrawLightning(ID3D12GraphicsCommandList* commands, GpuTarget target, in RenderScene scene)
