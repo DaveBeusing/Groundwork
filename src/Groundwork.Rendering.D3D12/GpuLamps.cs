@@ -8,7 +8,7 @@ namespace Groundwork.Rendering.D3D12;
 /// descriptors, behind those of the cloud shadow. Nothing is allocated before the first frame with a lamp.</summary>
 internal sealed unsafe partial class GpuDevice
 {
-    // Offsets 3 and 4 stay free for the textures and constants of the ground.
+    // Offsets 3 and 4 hold the textures and constants of the ground.
     private const uint LampGroundDescriptor = SnowGroundDescriptorOffset + 5;
     private const int LampStride = (RenderLampGrid.ByteLength + 255) & ~255;
     private RenderLampGrid? _lampGrid;
