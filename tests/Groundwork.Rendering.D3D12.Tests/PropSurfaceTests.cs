@@ -127,6 +127,28 @@ public sealed partial class PresentationSmokeTests
     }
 
     [TestMethod]
+    public void WarpPropSurfacesCutTheLampShadowOfLeaves()
+    {
+        using var f = SurfaceProp(0x00808080, 1, default, SurfaceForTests, leaves: LeavesForTests);
+        Draw(false); // The first frame uploads the meshes.
+        var whole = Draw(false);
+        var cut = Draw(true);
+        // The lamp throws the square of 2 m on the wall from -4.2 to -0.2 m. The empty quarter of the outline ends at -3.2 m.
+        // The pixels show the wall at -3.5 and -2.3 m, left of the leaf itself.
+        Assert.IsLessThan(20, Wall(whole, 2), "The whole leaf casts no shadow.");
+        Assert.IsGreaterThan(Wall(whole, 2) + 20, Wall(cut, 2), "The empty part of the outline casts a shadow.");
+        Assert.AreEqual(Wall(whole, 12), Wall(cut, 12), 1, "The leaf casts no shadow.");
+        Assert.IsLessThan(20, Wall(cut, 12));
+
+        static int Wall(OffscreenFrame frame, int x) => frame.ColorAt(x, 32)[0];
+        OffscreenFrame Draw(bool show) => f.DrawLit(null, camera => camera with
+        {
+            PropSunlight = true, PropSurfaces = show, Sunlight = LampNight,
+            Lamps = [new(new(2.2f, 0, -1), new(60), 20) { CastsShadow = true }],
+        });
+    }
+
+    [TestMethod]
     [DataRow(false, false)]
     [DataRow(true, false)]
     [DataRow(false, true)]

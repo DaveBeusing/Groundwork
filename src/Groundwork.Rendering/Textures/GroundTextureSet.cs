@@ -11,7 +11,10 @@ namespace Groundwork.Rendering.Textures;
 /// <param name="Repeats">Repeats of the texture in <see cref="GroundTextureSet.PeriodMeters"/>.</param>
 /// <param name="Larger">Distant ground shows a copy that is this many times larger, so that rock does not turn flat. It divides
 /// the repeats. 1 shows none.</param>
-public readonly record struct GroundTexture(CookedTexture Texture, Vector3 Tone, float Slope, float Structure, int Repeats, int Larger = 1)
+/// <param name="Scattered">Shows the texture in pieces, each with its own shift and turn, so that no repeat is left. It needs up to
+/// twice the samples and suits ground without a direction.</param>
+public readonly record struct GroundTexture(CookedTexture Texture, Vector3 Tone, float Slope, float Structure, int Repeats, int Larger = 1,
+    bool Scattered = false)
 {
     /// <summary>Alpha is an outline for leaves instead of a height. Props that name this texture with their leaves cut away what
     /// lies below 128. The mean must be at least 128, so that distant leaves stay whole. Only a texture after the kinds of ground can.</summary>
