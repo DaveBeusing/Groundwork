@@ -251,7 +251,7 @@ public sealed partial class PresentationSmokeTests
             gpu.KeepPresentedSceneImage();
             var stamp = session.CurrentAttachmentStamp;
             gpu.ParkOrbitalSceneImage();
-            Assert.IsFalse(gpu.HasPresentedSceneImage);
+            Assert.AreEqual(image.HasValue, gpu.HasPresentedSceneImage, "Only an image without effects leaves the renderer.");
             gpu.Dispose();
             if (confirm)
                 session.ConfirmRetiredOrbitalPresent(stamp);
