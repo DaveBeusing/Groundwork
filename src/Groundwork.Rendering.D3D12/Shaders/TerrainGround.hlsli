@@ -3,6 +3,8 @@
 
 // Textured ground kinds of terrain without a material. See docs/architecture/terrain-ground-textures.md.
 static const uint GroundKinds = 6;
+// The kinds, then the textures that only props show.
+static const uint GroundTextures = 8;
 static const uint GroundSteps = 16;
 static const float GroundPeriod = 256;
 // Height difference over which one texture gives way to the other where two kinds meet.
@@ -24,11 +26,11 @@ SamplerState GroundSampler : register(s0, space2);
 cbuffer GroundSet : register(b0, space2)
 {
     // Change of each color channel at the full lightness, then the slope at the full red or green.
-    float4 GroundTone[GroundKinds];
+    float4 GroundTone[GroundTextures];
     // Strength of the coarse structure, the repeats in one period, how many times larger the far copy is, and one for scattered pieces.
-    float4 GroundShape[GroundKinds];
+    float4 GroundShape[GroundTextures];
     // Mean of slope and lightness that rounding left in the smallest mip, then the spread of the height in metres.
-    float4 GroundMean[GroundKinds];
+    float4 GroundMean[GroundTextures];
 };
 
 // A byte names two kinds and the share of the second one in sixteenths. 255 names none. Interpolated weights

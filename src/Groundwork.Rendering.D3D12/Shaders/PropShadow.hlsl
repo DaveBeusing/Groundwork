@@ -26,12 +26,17 @@ struct PropShadowVertex
     nointerpolation float Hidden : HIDDEN;
 #if defined(PROP_SHADOW_MASK)
     float2 Uv : TEXCOORD0;
+#elif defined(PROP_SHADOW_LEAVES)
+    float2 Uv : TEXCOORD0;
+    nointerpolation float Leaf : LEAF; // Number of the outline, or less than zero for wood.
 #endif
 };
 
 PropShadowVertex VSPropShadow(float3 position : POSITION,
 #if defined(PROP_SHADOW_MASK)
     float2 uv : TEXCOORD0,
+#elif defined(PROP_SHADOW_LEAVES)
+    float2 uv : TEXCOORD0, float4 color : COLOR, float textures : TANGENT,
 #endif
 #if defined(PROP_WIND)
     uint4 wind : WIND,
@@ -54,6 +59,9 @@ PropShadowVertex VSPropShadow(float3 position : POSITION,
     output.Hidden = (reference.Payload >> 24) / 255.0;
 #if defined(PROP_SHADOW_MASK)
     output.Uv = uv;
+#elif defined(PROP_SHADOW_LEAVES)
+    output.Uv = uv;
+    output.Leaf = 255 * color.a < 128.5 ? floor((abs(textures) + 0.5) / 16) - 1 : -1;
 #endif
     return output;
 }
@@ -61,12 +69,18 @@ PropShadowVertex VSPropShadow(float3 position : POSITION,
 #if defined(PROP_SHADOW_MASK)
 Texture2D<float4> PropBaseColor : register(t4);
 SamplerState PropSampler : register(s0);
+#elif defined(PROP_SHADOW_LEAVES)
+Texture2DArray<float4> LeafLayers : register(t4);
+SamplerState LeafSampler : register(s1);
 #endif
 
 void PSPropShadow(PropShadowVertex input)
 {
 #if defined(PROP_SHADOW_MASK)
     clip(PropBaseColor.Sample(PropSampler, input.Uv).a - AlphaCutoff);
+#elif defined(PROP_SHADOW_LEAVES)
+    float outline = LeafLayers.Sample(LeafSampler, float3(input.Uv, max(input.Leaf, 0))).a;
+    clip(input.Leaf < 0 ? 1 : 255 * outline - 127.5);
 #endif
     // The dissolve of PropFade.hlsli in shadow texels. The filter of the receiver turns it into a lighter shadow.
     // The far mesh of a blended model keeps the highest thresholds and any other mesh the lowest, so a blended prop leaves no gap.

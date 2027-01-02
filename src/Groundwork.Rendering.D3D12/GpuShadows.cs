@@ -285,6 +285,8 @@ internal sealed unsafe partial class GpuDevice
         internal bool DrawsProps => Props is not null && (NearKind == ShadowPassKind.Draw || FarKind == ShadowPassKind.Draw);
         internal PropPoint PropOrigin { get; init; }
         internal PropPoint PropEye { get; init; }
+        /// <summary>The near map shows the outline of leaves.</summary>
+        internal bool CutsLeaves { get; init; }
     }
 
     private readonly record struct ShadowConstants(Vector4 LightX, Vector4 LightY, Vector4 LightZ,

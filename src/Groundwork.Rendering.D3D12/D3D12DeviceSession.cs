@@ -161,6 +161,16 @@ public sealed unsafe class D3D12DeviceSession : IDisposable
         PropReceiverFade,
         NearLight,
         NearLightOptical,
+        PropShadowLeaves,
+        // In the order of GpuDevice.PropSurfaceVariant.
+        PropSurface,
+        PropLeaves,
+        PropReceiverSurface,
+        PropReceiverLeaves,
+        PropSurfaceFade,
+        PropLeavesFade,
+        PropReceiverSurfaceFade,
+        PropReceiverLeavesFade,
         Count,
     }
 
@@ -317,7 +327,11 @@ public sealed unsafe class D3D12DeviceSession : IDisposable
                     AtlasPipelineSet.SingleDrawRates or AtlasPipelineSet.WaterOptical or AtlasPipelineSet.Snow or
                     AtlasPipelineSet.PropShadowFade or AtlasPipelineSet.PropShadowMask or AtlasPipelineSet.OcclusionOptical or
                     AtlasPipelineSet.PropReceiverFade or AtlasPipelineSet.WaterColor or AtlasPipelineSet.SimpleWaterColor or
-                    AtlasPipelineSet.SimpleWaterOptical or AtlasPipelineSet.NearLightOptical => 0,
+                    AtlasPipelineSet.SimpleWaterOptical or AtlasPipelineSet.NearLightOptical or AtlasPipelineSet.PropShadowLeaves or
+                    AtlasPipelineSet.PropSurface or AtlasPipelineSet.PropSurfaceFade or
+                    AtlasPipelineSet.PropReceiverSurface or AtlasPipelineSet.PropReceiverSurfaceFade or
+                    AtlasPipelineSet.PropLeaves or AtlasPipelineSet.PropLeavesFade or
+                    AtlasPipelineSet.PropReceiverLeaves or AtlasPipelineSet.PropReceiverLeavesFade => 0,
                 _ => 2,
             };
             for (var i = 0; i < objects.Length; i++)

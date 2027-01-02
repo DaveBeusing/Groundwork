@@ -1,4 +1,8 @@
+using System.Buffers.Binary;
 using System.Numerics;
+using System.Runtime.InteropServices;
+using System.Security.Cryptography;
+using Groundwork.Rendering.Assets;
 
 namespace Groundwork.Rendering.D3D12.Tests;
 
@@ -11,10 +15,33 @@ internal static class PropWindPlant
     internal sealed record Plant(RenderMesh Mesh, PropWindVertex[] Vertices)
     {
         internal PropWindWeights Weights { get; } = PropWindWeights.Create(Mesh, Vertices, Bend);
+
+        // Each triangle has its own plane and half of a texture.
+        internal CookedVertexAttributes Attributes()
+        {
+            var positions = Mesh.Positions;
+            var (count, normals, coordinates) = (positions.Length, 16, 16 + positions.Length * 12);
+            var bytes = new byte[16 + count * 36];
+            "GWVA"u8.CopyTo(bytes);
+            BinaryPrimitives.WriteUInt32LittleEndian(bytes.AsSpan(4), 1);
+            BinaryPrimitives.WriteInt32LittleEndian(bytes.AsSpan(8), count);
+            BinaryPrimitives.WriteUInt32LittleEndian(bytes.AsSpan(12), 7);
+            for (var vertex = 0; vertex < count; vertex++)
+            {
+                var (first, corner) = (vertex / 3 * 3, vertex % 3);
+                var edge = positions[first + 1] - positions[first];
+                MemoryMarshal.Write(bytes.AsSpan(normals + vertex * 12), Vector3.Normalize(Vector3.Cross(edge, positions[first + 2] - positions[first])));
+                MemoryMarshal.Write(bytes.AsSpan(coordinates + vertex * 8), new Vector2(corner == 1 ? 1 : 0, corner == 2 ? 1 : 0));
+                MemoryMarshal.Write(bytes.AsSpan(coordinates + count * 8 + vertex * 16), new Vector4(Vector3.Normalize(edge), 1));
+            }
+            Assert.AreEqual(CookedAssetReadError.None, CookedVertexAttributesReader.Read(bytes, Convert.ToHexStringLower(SHA256.HashData(bytes)),
+                count, new(bytes.Length, bytes.Length, count), out var attributes));
+            return attributes!;
+        }
     }
 
     // A trunk of 3 m with sixteen branches that carry six leaves each.
-    internal static Plant Create()
+    internal static Plant Create(uint leafColor = 0xff287838)
     {
         var random = new Random(617);
         List<Vector3> positions = [];
@@ -39,7 +66,7 @@ internal static class PropWindPlant
                 var foot = root + direction * (.35f + .11f * leaf);
                 var along = Vector3.Normalize(new(random.NextSingle() - .5f, random.NextSingle() - .6f, random.NextSingle() - .5f)) * .42f;
                 var across = Vector3.Normalize(Vector3.Cross(along, direction)) * .15f;
-                Add(0xff287838, foot, foot + along * .6f + across, foot + along, new(root, direction, flexibility, foot), leaf: true);
+                Add(leafColor, foot, foot + along * .6f + across, foot + along, new(root, direction, flexibility, foot), leaf: true);
             }
         }
         return new(RenderMesh.Create(positions.ToArray(), Enumerable.Range(0, positions.Count).Select(static index => (uint)index).ToArray(),
