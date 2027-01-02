@@ -92,8 +92,8 @@ tables need about 1 ms in the constructor.
 - The accuracy holds for air like in the tests. With several times more of it, the light
   at dusk can differ by about 10 %.
 - The glow around the sun at the edge of the planet is not part of this.
-- The GPU time on the reference machine is not measured yet. The proposed limit is
-  0.03 ms at 1920x1080.
+- On the reference laptop at 1920x1080 the light adds 6 µs to a plain prop that fills the image and 8 µs to
+  one with a material. The limit is 30 µs. The CPU time of the call is not measured there.
 
 This command compares a prop that fills the image with and without the light, for plain props and for props with a
 material. It needs an exclusive measurement window and the developer mode of Windows:
