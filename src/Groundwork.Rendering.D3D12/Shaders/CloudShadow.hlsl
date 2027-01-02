@@ -73,7 +73,7 @@ void CloudShadowCS(uint2 texel : SV_DispatchThreadID)
             {
                 float covered = min(stride, way - from);
                 depth += CloudLayerDensity(stack, CloudColumns, layer, position + sun * (start + from + 0.5 * covered),
-                    true, level * stride) * shell.z * covered;
+                    CLOUD_SMOOTH, level * stride) * shell.z * covered;
             }
         }
     }

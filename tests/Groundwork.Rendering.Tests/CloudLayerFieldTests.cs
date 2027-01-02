@@ -448,15 +448,24 @@ public sealed class CloudLayerFieldTests
     {
         var sky = new CloudIllumination(Vector3.UnitY, Vector3.Zero, Vector3.One, .98f, Radius, 4);
         var deck = Stack(Deck with { OpticalDepth = 40 });
-        Assert.IsLessThan(.8f * Brightness(deck, 83, sky), Brightness(deck with { Detail = 1 }, 83, sky));
+        var (smooth, detailed) = (Brightness(deck, 83, sky), Brightness(deck with { Detail = 1 }, 83, sky));
+        Console.WriteLine($"SKY LIGHT at the base: {smooth:0.0000}; with detail {detailed:0.0000}");
+        Assert.IsLessThan(.8f * smooth, detailed);
         // At night nothing tells how much cloud lies above, so the light stays as it was.
         var night = sky with { SunDirection = -Vector3.UnitY };
         Assert.AreEqual(Brightness(deck, 83, night), Brightness(deck with { Detail = 1 }, 83, night), 1e-5f);
 
         static float Brightness(CloudLayers layers, float altitude, CloudIllumination light)
         {
-            Assert.IsTrue(CloudLayerField.TrySample(layers, Radius, new(0, Radius + altitude, 0), Vector3.UnitX, light, out var medium));
-            return medium.SourceRadiancePerMeter.X / medium.ExtinctionPerMeter.X;
+            // The mean of many places. A single one shows the folds above it.
+            var sum = 0f;
+            for (var place = 0; place < 100; place++)
+            {
+                var direction = Vector3.Normalize(new(.004f * (place % 10), 1, .004f * (place / 10)));
+                Assert.IsTrue(CloudLayerField.TrySample(layers, Radius, direction * (Radius + altitude), Vector3.UnitX, light, out var medium));
+                sum += medium.SourceRadiancePerMeter.X / medium.ExtinctionPerMeter.X;
+            }
+            return sum / 100;
         }
     }
 

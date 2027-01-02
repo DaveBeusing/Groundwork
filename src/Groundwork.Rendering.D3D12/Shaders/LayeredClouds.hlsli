@@ -205,7 +205,7 @@ LayeredMedia MarchLayeredClouds(float3 eye, float3 ray, float rayLength, float f
                 // keeps the shader small.
                 if (searchLeft > 0) part *= 0.5;
                 float ahead = searchLeft > 0 ? edge - part : walk ? 0.5 * stepSize : stepSize;
-                cloud = CloudLayersExtinction(CloudStack, CloudColumns, eye + ray * (position + ahead), false, 0);
+                cloud = CloudLayersExtinction(CloudStack, CloudColumns, eye + ray * (position + ahead), CLOUD_CARVED, 0);
                 if (searchLeft > 0)
                 {
                     if (cloud > 0) edge -= part;

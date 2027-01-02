@@ -57,8 +57,9 @@ like smooth cotton: the envelope is full at the base, so no bulge reaches it, an
 - Smooth waves lean the column by up to a tenth of a cell, different at each height. Walls get overhangs and notches.
 - The envelope also rises above the base, so the carving shapes the underside. Storms with an anvil take half of it, because
   their low margins are too thin.
-- The folds are 1.3 times as deep around the same mean. The smallest bulges lose half their weight.
-- All light samples see the largest bulges, so folds shade each other.
+- The folds are 1.3 times as deep around the same mean. They replace the smallest bulges, which saves a lookup.
+- The second light sample sees the largest bulges, so folds shade each other. The light samples leave out the lean, apart
+  from the first one.
 - The sky light of a sample falls with the cloud above it, `0.25 + 0.75 / (1 + 0.3 tau sin(elevation))`. The depth towards
   the sun gives tau. Below an elevation of about 12 degrees this fades out, because then that depth says nothing about the
   sky above.

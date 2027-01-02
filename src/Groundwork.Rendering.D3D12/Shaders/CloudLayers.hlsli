@@ -189,8 +189,14 @@ float CloudBulges(float3 cells, uint seed)
     return CloudBulgeVolume.SampleLevel(CloudBulgeSampler, frac(cells / CLOUD_BULGE_PERIOD), 0);
 }
 
-float CloudLayerDensity(CloudLayerConstants stack, CloudColumnView view, uint layer, float3 position, bool lightSample, float level)
+// How much of the carving a sample shows: all of it, the largest folds near the start of a way to the sun, or the mean.
+#define CLOUD_CARVED 0
+#define CLOUD_FOLDED 1
+#define CLOUD_SMOOTH 2
+
+float CloudLayerDensity(CloudLayerConstants stack, CloudColumnView view, uint layer, float3 position, uint carving, float level)
 {
+    bool lightSample = carving != CLOUD_CARVED;
     float4 shell = stack.Shell[layer];
     float coverage = stack.Shape[layer].x;
     float convection = stack.Shape[layer].y;
@@ -202,12 +208,15 @@ float CloudLayerDensity(CloudLayerConstants stack, CloudColumnView view, uint la
     if (height <= 0 || height >= 1) return 0;
     // The column is read on the layer base, so a cloud stands upright instead of leaning with the 3D noise.
     float detail = CloudDetail(stack) * (1 - streaks);
-    float3 cells = CloudChart(stack, layer, position * shell.w);
     float3 direction = position / radius;
     // A lean that changes with the height turns upright walls into overhangs and notches. Whole numbers of waves keep the
     // period of the advection.
-    [branch] if (detail > 0)
+    // Light samples stand for a long way and do without it.
+    [branch] if (detail > 0 && !lightSample)
+    {
+        float3 cells = CloudChart(stack, layer, position * shell.w);
         direction = normalize(direction + detail / (shell.w * radius) * (0.07 * CloudWave(cells.yzx * 2) + 0.035 * CloudWave(cells.zxy * 5)));
+    }
     float column = CloudColumnMap.SampleLevel(CloudColumnSampler, CloudColumnPlace(view, direction), 0)[layer];
     float closed = CloudSmooth((coverage - 0.55) / 0.45);
     float relief = CloudRelief(stack.Shape[layer], closed);
@@ -240,19 +249,23 @@ float CloudLayerDensity(CloudLayerConstants stack, CloudColumnView view, uint la
     // Bulges of three sizes. The smallest soften the margin.
     float carve = 0.5;
     // The largest bulges also shade each other.
-    [branch] if (lightSample && detail > 0)
-        carve += 0.9 * detail * (CLOUD_BULGE_MEAN - CloudBulges(CloudBend(CloudTurn(cells)), seed ^ 0xbb67ae85u));
+    [branch] if (carving == CLOUD_FOLDED && detail > 0)
+        carve += 0.9 * detail * (CLOUD_BULGE_MEAN - CloudBulges(CloudBend(CloudTurn(CloudChart(stack, layer, position * shell.w))), seed ^ 0xbb67ae85u));
     [branch] if (!lightSample)
     {
-        float3 fine = cells;
+        float3 fine = CloudChart(stack, layer, position * shell.w);
         // Whole-number turns keep the period of the advection. Three axes and bent cells hide the noise grid.
         float3 second = float3(dot(fine, float3(1, 4, 8)), dot(fine, float3(4, 7, -4)), dot(fine, float3(8, -4, 1)));
         fine = CloudTurn(fine);
-        float3 third = float3(dot(fine, float3(2, 3, 6)), dot(fine, float3(3, -6, 2)), dot(fine, float3(6, 2, -3)));
-        carve = 1 - (0.5 * CloudBulges(CloudBend(fine), seed ^ 0xbb67ae85u) + 0.3 * CloudBulges(CloudBend(second), seed ^ 0x3c6ef372u) +
-            lerp(0.2, 0.1, detail) * CloudBulges(CloudBend(third), seed ^ 0xa54ff53au));
-        // Deeper folds around the same mean. Weaker small bulges keep the margins steady while the camera moves.
-        carve = lerp(carve, 0.5 + 1.3 * (carve - 1 + 0.9 * CLOUD_BULGE_MEAN), detail);
+        // Detail has deeper folds instead of the smallest bulges. That saves a lookup and keeps the margins steady.
+        float small = 0;
+        [branch] if (detail < 1)
+        {
+            float3 third = float3(dot(fine, float3(2, 3, 6)), dot(fine, float3(3, -6, 2)), dot(fine, float3(6, 2, -3)));
+            small = lerp(0.2, 0, detail) * CloudBulges(CloudBend(third), seed ^ 0xa54ff53au);
+        }
+        carve = 1 - (0.5 * CloudBulges(CloudBend(fine), seed ^ 0xbb67ae85u) + 0.3 * CloudBulges(CloudBend(second), seed ^ 0x3c6ef372u) + small);
+        carve = lerp(carve, 0.5 + 1.3 * (carve - 1 + 0.8 * CLOUD_BULGE_MEAN), detail);
     }
     carve *= lerp(lerp(0.5, 0.85, convection), 1, streaks);
     // Droplets grow on the way up: a cloud is thin at its base and margin and dense in its upper middle.
@@ -261,16 +274,16 @@ float CloudLayerDensity(CloudLayerConstants stack, CloudColumnView view, uint la
 }
 
 // Extinction per planet radius, summed over all layers.
-float CloudLayersExtinction(CloudLayerConstants stack, CloudColumnView view, float3 position, bool lightSample, float level)
+float CloudLayersExtinction(CloudLayerConstants stack, CloudColumnView view, float3 position, uint carving, float level)
 {
     float sum = 0;
     [unroll] for (uint layer = 0; layer < CLOUD_LAYER_COUNT; layer++)
         [branch] if (stack.Shell[layer].z > 0)
-            sum += CloudLayerDensity(stack, view, layer, position, lightSample, level) * stack.Shell[layer].z;
+            sum += CloudLayerDensity(stack, view, layer, position, carving, level) * stack.Shell[layer].z;
     return sum;
 }
 
-// Optical depth towards the sun. Only the first light sample is carved; the others keep the mean of the carving and
+// Optical depth towards the sun. Only the first light sample is carved; the others keep the mean of the carving, apart from the folds of the second with Detail, and
 // soften the gaps of a deck.
 // Short steps near the sample show the folds of its own cloud, long ones the shadow of the others.
 float CloudLayersDepthToSun(CloudLayerConstants stack, CloudColumnView view, float3 position, float3 sun, float maximumDistance, uint samples)
@@ -288,7 +301,7 @@ float CloudLayersDepthToSun(CloudLayerConstants stack, CloudColumnView view, flo
     {
         float share = (float)index / samples;
         float end = distance * share * share;
-        sum += CloudLayersExtinction(stack, view, position + sun * (0.5 * (start + end)), index > 1, level * (end - start)) * (end - start);
+        sum += CloudLayersExtinction(stack, view, position + sun * (0.5 * (start + end)), min(index - 1, CLOUD_SMOOTH), level * (end - start)) * (end - start);
         start = end;
     }
     return sum;
