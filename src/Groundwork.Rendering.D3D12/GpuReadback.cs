@@ -70,7 +70,7 @@ internal sealed unsafe partial class GpuDevice
             catch (GpuNativeException error) when (gpu.IsRemoved)
             {
                 // A removed device signals every fence, and the map alone does not say why it was removed.
-                throw new GpuNativeException($"Read GPU frame after device removal ({error.Message})", gpu.RemovedReason);
+                throw new GpuNativeException($"Read GPU frame after device removal {Stopwatch.GetElapsedTime(started).TotalSeconds:F2} s behind its submission ({error.Message})", gpu.RemovedReason);
             }
         }
         finally

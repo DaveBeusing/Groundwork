@@ -302,9 +302,14 @@ public sealed partial class PresentationSmokeTests
         int width = 192, int height = 108)
     {
         Assert.IsTrue(request.IsValid, "A refusal must come from the renderer, not from an invalid frame.");
-        var pixels = GpuDevice.RenderOffscreen(gpu, width, height, request);
-        Assert.AreEqual(expected, gpu.OpticalStatusForTests);
-        return pixels;
+        var started = System.Diagnostics.Stopwatch.GetTimestamp();
+        try
+        {
+            var pixels = GpuDevice.RenderOffscreen(gpu, width, height, request);
+            Assert.AreEqual(expected, gpu.OpticalStatusForTests);
+            return pixels;
+        }
+        finally { Console.WriteLine($"SESSION GLOBE frame {System.Diagnostics.Stopwatch.GetElapsedTime(started).TotalSeconds:F2} s"); }
     }
 
     // The lens gives a pixel the size that it has in a game.
