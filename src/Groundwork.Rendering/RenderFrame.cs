@@ -58,7 +58,11 @@ public readonly record struct RenderScene(
     /// <summary>Adds beds, cracks and veins to the grain.</summary>
     internal bool TerrainRock { get; init; }
 
-    /// <summary>Adds ribs, ledges and broken faces to steep ground with grain. Holds the whole canonical position of the local
+    /// <summary>Reads the opacity of the vertex colors as kinds of ground and shows their textures instead of the grain.
+    /// Needs <see cref="TerrainGrainOffset"/> and a device with ground textures.</summary>
+    internal bool GroundTextures { get; init; }
+
+    /// <summary>Adds ribs, ledges and broken faces to steep ground with grain or textures. Holds the whole canonical position of the local
     /// origin and the radius of the ground in metres.</summary>
     internal Vector4? TerrainCliffs { get; init; }
 
