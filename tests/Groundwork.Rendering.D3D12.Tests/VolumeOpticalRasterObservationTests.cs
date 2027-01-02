@@ -150,12 +150,13 @@ public sealed class VolumeOpticalRasterObservationTests
         // The user interface owns one pass slot and one resource owner balance.
         var interfaceSnapshotBytes = interfacePassSlots * passObservationBytes + Unsafe.SizeOf<D3D12ResourceBalance>();
         Assert.AreEqual(56, interfaceSnapshotBytes);
+        const int lampSnapshotBytes = 2 * sizeof(int); // The shown and the dropped lamps of the frame.
         var meshUploadBytes = Unsafe.SizeOf<D3D12MeshUploadObservation>();
         Assert.AreEqual(32, meshUploadBytes);
         Assert.IsFalse(RuntimeHelpers.IsReferenceOrContainsReferences<D3D12MeshUploadObservation>());
         const int meshUploadSnapshotCopies = 2; // ResourceDiagnostics state and published values.
         Assert.AreEqual(64, meshUploadSnapshotCopies * meshUploadBytes);
-        Assert.AreEqual(baselineSnapshotBytes + observationBytes + foregroundReplaySnapshotBytes + sceneOutputSnapshotBytes + rainSnapshotBytes + waterSnapshotBytes + interfaceSnapshotBytes + meshUploadBytes,
+        Assert.AreEqual(baselineSnapshotBytes + observationBytes + foregroundReplaySnapshotBytes + sceneOutputSnapshotBytes + rainSnapshotBytes + waterSnapshotBytes + interfaceSnapshotBytes + lampSnapshotBytes + meshUploadBytes,
             snapshotBytes);
         Assert.AreEqual(typeof(D3D12VolumeOpticalRasterObservation),
             typeof(GpuDevice).GetField("_volumeOpticalRasterObservation", BindingFlags.Instance | BindingFlags.NonPublic)!.FieldType);

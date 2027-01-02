@@ -13,7 +13,7 @@ namespace Groundwork.Rendering;
 /// </remarks>
 internal sealed class RenderLampGrid
 {
-    internal const int MaximumLamps = 256, MaximumInputs = 4096;
+    internal const int MaximumLamps = 256, MaximumInputs = 1024;
     internal const int Columns = 16, Rows = 9, Slices = 24;
     internal const int ByteLength = MaskOffset + (Columns + Rows + Slices) * MaskBytes + MaximumLamps * 48;
     private const int MaskOffset = 32, MaskBytes = MaximumLamps / 8, MaskWords = MaskBytes / 4;
@@ -162,7 +162,7 @@ internal sealed class RenderLampGrid
             Color = lamp.Color,
             ConeShift = 1,
         };
-        if (lamp.ConeDegrees > 0)
+        if (lamp.ConeDegrees is > 0 and < 360)
         {
             var outer = MathF.Cos(lamp.ConeDegrees * (MathF.PI / 360));
             packed.ConeScale = 1 / MathF.Max(MathF.Cos(lamp.InnerConeDegrees * (MathF.PI / 360)) - outer, 0.001f);

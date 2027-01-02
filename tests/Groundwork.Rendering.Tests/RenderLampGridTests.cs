@@ -92,6 +92,9 @@ public sealed class RenderLampGridTests
         Assert.IsTrue(Cone(45) is > 0.1f and < 0.9f);
         Assert.AreEqual(0, Cone(61));
         Assert.AreEqual(0, Cone(180));
+        // The whole angle has no dark spot behind the lamp.
+        grid = Single(new(new(0, 0, -10), Vector3.One, 10) { Direction = -Vector3.UnitY, ConeDegrees = 360, InnerConeDegrees = 360 });
+        Assert.AreEqual(1, Cone(180), 0.001f);
 
         Vector3 At(float distance) => grid.LightOfAll(new(0, 0, -10 - distance), Vector3.UnitZ);
 

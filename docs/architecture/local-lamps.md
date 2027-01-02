@@ -11,10 +11,10 @@ The option is an unqualified preview, because its GPU time on the reference mach
 | `Position` | metres from the local render origin |
 | `Color` | linear RGB at one metre, in the scale of `RenderSunlight.Direct`, at most 4096 |
 | `RangeMeters` | from 0.1 to 200; here the light has faded to exactly zero |
-| `Direction`, `ConeDegrees`, `InnerConeDegrees` | a cone by its whole angles, with the full light inside the inner one; zero degrees shine to all sides |
+| `Direction`, `ConeDegrees`, `InnerConeDegrees` | a cone by its whole angles, with the full light inside the inner one; zero and 360 degrees shine to all sides |
 | `Id` | names the same lamp in later frames; nothing reads it yet |
 
-Lamps are values of one frame. A host that changes one passes a new array. A scene takes up to 4096 lamps and needs an
+Lamps are values of one frame. A host that changes one passes a new array. A scene takes up to 1024 lamps and needs an
 identity world. Wrong values reject the frame, like those of every other light.
 
 ## Light
