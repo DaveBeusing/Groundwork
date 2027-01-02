@@ -189,7 +189,7 @@ internal sealed unsafe partial class GpuDevice
                 ShaderVisibility = D3D12_SHADER_VISIBILITY.D3D12_SHADER_VISIBILITY_PIXEL,
                 DescriptorTable = new() { NumDescriptorRanges = 1, pDescriptorRanges = &textureRange },
             };
-        D3D12_DESCRIPTOR_RANGE* terrainRanges = stackalloc D3D12_DESCRIPTOR_RANGE[5];
+        D3D12_DESCRIPTOR_RANGE* terrainRanges = stackalloc D3D12_DESCRIPTOR_RANGE[6];
         if (terrainAppearance)
         {
             terrainRanges[0] = range;
@@ -280,7 +280,7 @@ internal sealed unsafe partial class GpuDevice
         uint parameterCount = litFusion || propMaterials ? 5u : props && shadow ? PropReceiverTable + 1 : fusedSky || props || texture || terrainAppearance ? 3u : shadow ? 2u : 1u;
         if (props)
         {
-            // Constants and map, which lie next to each other in every block of ground descriptors.
+            // Constants and map of the cloud shadow, then the lamps, from every block of ground descriptors.
             terrainRanges[0] = new()
             {
                 RangeType = D3D12_DESCRIPTOR_RANGE_TYPE.D3D12_DESCRIPTOR_RANGE_TYPE_CBV, NumDescriptors = 1, BaseShaderRegister = 3,
@@ -290,11 +290,12 @@ internal sealed unsafe partial class GpuDevice
                 RangeType = D3D12_DESCRIPTOR_RANGE_TYPE.D3D12_DESCRIPTOR_RANGE_TYPE_SRV, NumDescriptors = 1, RegisterSpace = 2,
                 OffsetInDescriptorsFromTableStart = 1,
             };
+            terrainRanges[2] = LampRange(CloudShadowGroundDescriptor);
             parameters[parameterCount++] = new()
             {
                 ParameterType = D3D12_ROOT_PARAMETER_TYPE.D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE,
                 ShaderVisibility = D3D12_SHADER_VISIBILITY.D3D12_SHADER_VISIBILITY_PIXEL,
-                DescriptorTable = new() { NumDescriptorRanges = 2, pDescriptorRanges = terrainRanges },
+                DescriptorTable = new() { NumDescriptorRanges = 3, pDescriptorRanges = terrainRanges },
             };
         }
         if (propWind)
@@ -324,20 +325,22 @@ internal sealed unsafe partial class GpuDevice
                 terrainRanges[0] = snowRange;
                 terrainRanges[1] = groundLayers;
                 terrainRanges[2] = groundConstants;
+                terrainRanges[3] = LampRange(0);
                 parameters[parameterCount++] = new()
                 {
                     ParameterType = D3D12_ROOT_PARAMETER_TYPE.D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE,
                     ShaderVisibility = D3D12_SHADER_VISIBILITY.D3D12_SHADER_VISIBILITY_PIXEL,
-                    DescriptorTable = new() { NumDescriptorRanges = 3, pDescriptorRanges = terrainRanges },
+                    DescriptorTable = new() { NumDescriptorRanges = 4, pDescriptorRanges = terrainRanges },
                 };
             }
             else
             {
                 terrainRanges[0] = range;
-                var ranges = terrainAppearance ? 5u : 4u;
-                terrainRanges[ranges - 3] = snowRange;
-                terrainRanges[ranges - 2] = groundLayers;
-                terrainRanges[ranges - 1] = groundConstants;
+                var ranges = terrainAppearance ? 6u : 5u;
+                terrainRanges[ranges - 4] = snowRange;
+                terrainRanges[ranges - 3] = groundLayers;
+                terrainRanges[ranges - 2] = groundConstants;
+                terrainRanges[ranges - 1] = LampRange(0);
                 parameters[1].DescriptorTable = new() { NumDescriptorRanges = ranges, pDescriptorRanges = terrainRanges };
                 parameterCount = Math.Max(parameterCount, 2u);
             }
@@ -373,6 +376,11 @@ internal sealed unsafe partial class GpuDevice
             Release(rootBlob);
         }
 
+        static D3D12_DESCRIPTOR_RANGE LampRange(uint tableStart) => new()
+        {
+            RangeType = D3D12_DESCRIPTOR_RANGE_TYPE.D3D12_DESCRIPTOR_RANGE_TYPE_SRV, NumDescriptors = 2,
+            BaseShaderRegister = 2, RegisterSpace = 2, OffsetInDescriptorsFromTableStart = LampGroundDescriptor - tableStart,
+        };
     }
 
     private ID3D12PipelineState* CreateFramePipeline(ID3D12RootSignature* root, bool sky, bool normals = false,
@@ -814,6 +822,14 @@ internal sealed unsafe partial class GpuDevice
                 EndShadowCpuScope(shadowCpu);
                 shadowTiming?.Stamp(commands, ref timingLayout);
             }
+            else if (pass == GpuPassPlan.LampShadows)
+            {
+                if (shadowTiming is { MeasuresSky: true })
+                    timingLayout.LampShadowStart = shadowTiming.Stamp(commands, ref timingLayout);
+                RecordLampShadows(commands, frame.Scene!.Value);
+                if (shadowTiming is { MeasuresSky: true })
+                    shadowTiming.Stamp(commands, ref timingLayout);
+            }
             else if (pass == GpuPassPlan.Sky)
             {
                 if (_recordedFusedTerrainSky)
@@ -1102,6 +1118,22 @@ internal sealed unsafe partial class GpuDevice
                 DrawUnderwater(commands, target);
                 if (shadowTiming is { MeasuresSky: true })
                     timingLayout.WaterEnd = shadowTiming.Stamp(commands, ref timingLayout);
+            }
+            else if (pass == GpuPassPlan.Plumes)
+            {
+                if (shadowTiming is { MeasuresSky: true })
+                    timingLayout.PlumesStart = shadowTiming.Stamp(commands, ref timingLayout);
+                DrawPlumes(commands, target, frame.Scene!.Value);
+                if (shadowTiming is { MeasuresSky: true })
+                    timingLayout.PlumesEnd = shadowTiming.Stamp(commands, ref timingLayout);
+            }
+            else if (pass == GpuPassPlan.LightningGround)
+            {
+                if (shadowTiming is { MeasuresSky: true })
+                    timingLayout.GroundLightningStart = shadowTiming.Stamp(commands, ref timingLayout);
+                LightGround(commands, target, rtv, frame);
+                if (shadowTiming is { MeasuresSky: true })
+                    timingLayout.GroundLightningEnd = shadowTiming.Stamp(commands, ref timingLayout);
             }
             else if (pass == GpuPassPlan.Lightning)
             {

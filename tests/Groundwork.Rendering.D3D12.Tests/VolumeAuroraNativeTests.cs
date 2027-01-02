@@ -510,7 +510,7 @@ public sealed partial class PresentationSmokeTests
         // Half rock and half gravel, the most that one vertex can ask for. The grain reads the same byte as three quarters of its
         // strength, which takes as long as all of it.
         private static readonly VolumeTerrainColorEvaluator GroundOrGrain =
-            static (_, _) => (uint)Groundwork.Rendering.Textures.GroundTextureSet.Blend(2, 5, .5f) << 24 | 0x406080;
+            static (_, _) => (uint)Groundwork.Rendering.Textures.GroundTextureSet.Blend(2, 5, .25f) << 24 | 0x406080;
 
         internal static async Task<VolumeAuroraNativeRun> Start(bool warp, bool preNearWall = false, bool attachProps = false,
             bool naturalProfile = false, bool dormantGhosts = false, int naturalWidth = 8,

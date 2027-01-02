@@ -387,6 +387,7 @@ internal sealed unsafe partial class GpuDevice : IDisposable
         }
         _recordingNearLight = PrepareNearLight(sceneTarget, frame);
         _compositeOwnsOpaque = ReadCompositeOwnsOpaque(frame, owner);
+        var lampShadows = SelectLampShadows(frame.Scene);
         var shape = new GpuPassShape(sceneTarget.Width, sceneTarget.Height,
             frame.Scene.HasValue ? ActiveMeshGeometry?.PackedBytes ?? checked((int)(VertexCount * VertexStride)) : 0,
             frame.Scene.HasValue, frame.Sky.HasValue,
@@ -404,21 +405,23 @@ internal sealed unsafe partial class GpuDevice : IDisposable
             OutputWidth: target.Width, OutputHeight: target.Height, Rain: PrepareRain(frame),
             Water: water == WaterView.Surface, Underwater: water == WaterView.Underwater,
             CompositeOwnsOpaque: _compositeOwnsOpaque,
-            PropShadows: shadows.Props is not null,
+            PropShadows: shadows.Props is not null || _lampShadowProps is not null, LampShadows: lampShadows,
             PropsReceiveShadows: hasProps && shadows.Constants.Enabled && ReceivesPropShadows(frame.Scene!.Value),
             TemporalAntialiasing: PrepareTemporalAntialiasing(sceneTarget, frame, subsequent.HasValue), ImageExposure: RecordsImageExposure, ImageGlow: RecordsImageGlow,
             UserInterface: PrepareInterface(),
-            Lightning: PrepareLightning(frame),
+            Lightning: PrepareLightning(frame), CompositeLightsGround: CompositeLightsGround(frame),
             Smoke: PrepareSmoke(frame, sceneTarget),
             NearLight: _recordingNearLight,
             Spray: water == WaterView.Surface && PrepareSpray(frame, sceneTarget),
             Particles: PrepareParticles(frame),
+            Plumes: PreparePlumes(frame),
             Mirror: _recordingMirror);
         // An interface covers the scene, so its buffer is no source for the next frame.
         var reusableColor = _recordingOptical || UsesSceneColor || shape.UserInterface ? null : ReusableAtlasColor(target, frame, shape, damageReadbackForTests);
         // A rebuilt cascade must run even when a physical back buffer still
         // contains the exact output of this scene and its old cascades.
         var reuseColor = !damageReadbackForTests && shape.Near != ShadowPassKind.Draw && shape.Far != ShadowPassKind.Draw &&
+            shape.LampShadows != ShadowPassKind.Draw &&
             reusableColor.HasValue && target.AtlasColor == reusableColor;
         // The primary scene and target extent stay fixed across recording retries.
         var terrainPreparation = new FrameTerrainPreparation(_retirementHooks?.AfterTerrainConstantsPrepared, primary: true, _groundLayers != null);
@@ -512,7 +515,7 @@ internal sealed unsafe partial class GpuDevice : IDisposable
                 {
                     // The depth certificate and prop recording must see the same staged and resident cut.
                     // Recorded prop shadows and props read the same payload records.
-                    var propRecordGate = (shadows.DrawsProps ? shadows.Props!.Gate : null) ??
+                    var propRecordGate = (shadows.DrawsProps ? shadows.Props!.Gate : null) ?? _lampShadowProps?.Gate ??
                         (_enableFusedTerrainSky && shape.Props && frame.Sky.HasValue ? PropStream?.Gate : null);
                     if (propRecordGate is not null) Monitor.Enter(propRecordGate);
                     try
@@ -611,6 +614,7 @@ internal sealed unsafe partial class GpuDevice : IDisposable
                             PublishInterface(next);
                             PublishShadows(shadows);
                             PublishParticles();
+                            PublishLampShadows();
                             PublishShadowCpuMeasurement(frame.Sequence);
                             PublishOrbitalCapture(target, next);
                             submitted = true;
@@ -655,6 +659,7 @@ internal sealed unsafe partial class GpuDevice : IDisposable
                 deferredProps ??= _propFrameStream;
                 AbortRecordedProps();
                 shadows = shadows with { Props = null };
+                AbortLampPropShadows();
                 _propShadowDraws = _propShadowInstances = 0;
                 PropShadowTriangles = 0;
                 if (!textureIsCurrent)
@@ -902,8 +907,11 @@ internal sealed unsafe partial class GpuDevice : IDisposable
         ReleaseRain();
         ReleaseSpray();
         ReleaseParticles();
+        ReleasePlumes();
         ReleaseSnowGround();
         ReleaseGroundTextures();
+        ReleaseLamps();
+        ReleaseLampShadows();
         ReleaseWater();
         ReleaseMirror();
         ReleaseAmbientOcclusion();

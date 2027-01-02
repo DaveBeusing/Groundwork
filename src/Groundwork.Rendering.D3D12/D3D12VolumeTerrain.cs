@@ -78,6 +78,9 @@ public readonly record struct VolumeCamera(VolumeViewIdentity View, PlanetVector
     /// <summary>Optional dust, sparks and chips. Only the scene color output draws them.</summary>
     public RenderParticles? Particles { get; init; }
 
+    /// <summary>Optional jets behind engines. Only the scene color output draws them.</summary>
+    public RenderPlumes? Plumes { get; init; }
+
     /// <summary>Optional sea around the planet. Only the scene color output draws it.</summary>
     public RenderWater? Water { get; init; }
 
@@ -90,6 +93,10 @@ public readonly record struct VolumeCamera(VolumeViewIdentity View, PlanetVector
 
     /// <summary>Optional shade of the cloud layers of <see cref="Sky"/> on terrain and props.</summary>
     public RenderCloudShadows? CloudShadows { get; init; }
+
+    /// <summary>Lamps, fires and other lights near the camera, in metres from the origin of its local frame. They light
+    /// terrain and props, and cast no shadows yet. See <see cref="RenderScene.Lamps"/>.</summary>
+    public ImmutableArray<RenderLamp> Lamps { get; init; }
 
     /// <summary>Optional canonical sky for this volume view.</summary>
     public RenderSky? Sky { get; init; }
@@ -637,11 +644,13 @@ public sealed partial class D3D12Renderer
             Lightning = camera.Lightning,
             Smokes = camera.Smokes,
             Particles = camera.Particles,
+            Plumes = camera.Plumes,
             Water = camera.Water,
             AmbientOcclusion = camera.AmbientOcclusion,
             NearLight = camera.NearLight,
             CloudShadows = camera.Sunlight is { EyeRangeMeters: > 0 } ? null : camera.CloudShadows,
             Sunlight = camera.Sunlight,
+            Lamps = camera.Lamps,
             TerrainMaterial = camera.TerrainMaterial,
             ShadowOrigin = shadows ? new(camera.View.Frame.Origin.X,
                 camera.View.Frame.Origin.Y, camera.View.Frame.Origin.Z) : null,
