@@ -49,6 +49,31 @@ the optical depth. That keeps the brightness of a deck and the darkness of a sto
 In the CPU field one view sample costs at most 56 lattice corners per layer it lies in, up to 32 for the column and 24 for
 the carving. Outside a cloud it stops after the column. The first light sample is carved as well, the others leave out the carving.
 
+### Detail
+
+`CloudLayers.Detail` goes from 0, the default, to 1. Zero gives the shapes above, bit by bit. Seen from close below, those look
+like smooth cotton: the envelope is full at the base, so no bulge reaches it, and every wall stands upright.
+
+- Smooth waves lean the column by up to a tenth of a cell, different at each height. Walls get overhangs and notches.
+- The envelope also rises above the base, so the carving shapes the underside. Storms with an anvil take half of it, because
+  their low margins are too thin.
+- The folds are 1.3 times as deep around the same mean. They replace the smallest bulges, which saves a lookup.
+  Do not skip the middle bulges where a sample is solid or empty without them. That is only one sample in seven, and the
+  branch between the lookups made the march up to 0.5 ms slower on an RTX PRO 5000 Blackwell Generation Laptop GPU.
+- The second light sample sees the largest bulges, so folds shade each other. The light samples leave out the lean, apart
+  from the first one.
+- The sky light of a sample falls with the cloud above it, `0.25 + 0.75 / (1 + 0.3 tau sin(elevation))`. The depth towards
+  the sun gives tau. Below an elevation of about 12 degrees this fades out, because then that depth says nothing about the
+  sky above.
+
+The shaders with detail are copies of their own, `*Detail.ps.dxil`, and a renderer compiles the ones that it draws. One shader
+for both cost layers without detail up to 13 percent more, although none of it ran for them. Zero and more than zero are different
+pipelines, so a host that fades the detail in should draw one frame with it while loading.
+
+The covered share stays within 0.03 and the mean depth within 6 percent of the smooth shapes, over 100,000 columns of fair
+and broken heaps, a rain deck and a thunderstorm. Fibres keep their shape. A fourth, finer octave was tried and left out: in a
+slow walk the steps of the march cannot follow it, and the change between frames tripled.
+
 ### Noise textures
 
 The shader reads this noise from two textures. On a software Vulkan device the march then took 14 to 45 percent of its
@@ -90,6 +115,9 @@ wider margins, by the level part of their step. Single heaps and storms keep sha
 `CloudShadow.hlsl` writes one map in each frame, 1.25 MiB in five squares of 256 × 256 texels. Each square has texels twice as large as the one inside it. A texel stands for a place on the lowest cloud base and holds `exp(-(1 - g²) τ)` along the light through all layers, with the asymmetry g = 0.85 of the droplets: light that they turn by a small angle still counts as direct. Every layer takes 12 to 40 samples, 16 for each cell that the light crosses. A second channel holds the same for the upper two layers alone. Ground above the lowest base keeps of each layer the part of its height that is left overhead, so a peak above a closed deck stands in the sun. The upper two share one channel and count by their cover times optical depth.
 
 The pass leaves out every texel that no ground in the image can read. Ground reads the place where its light passes the lowest base, so a texel serves the line along the light from the highest top down to the lowest ground. Peaks whose light never comes down to the base read the texel below its lowest place. If this area lies outside of one side of the image, the texel keeps its old value. The border of the last square is always written, because mountains behind it read it. This needs no state between frames and changes no visible pixel. A margin covers the filter and the middle of spray.
+
+The map ignores `Detail`. With it, clouds in a wind of 10 m/s changed texels by up to 2.9 of 255 steps (p99.9) beyond the change
+of the exact shade, above the limit of 2, and every sample needed a lookup more.
 
 All texels lie on a grid that is fixed to the planet, in powers of two of its radius. A moving camera adds texels at the border and never changes one in use. Neighbouring squares blend, and the finest one fades out before the texel size doubles, so neither a walk nor a climb shows a step. Only when the centre of the map crosses to another of the six charts, one around each planet axis, do all texels change at once. The centre lies where the light of the ground below the camera passes the clouds, so a low sun finds fine texels too.
 

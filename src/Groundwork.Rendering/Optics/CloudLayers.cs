@@ -43,6 +43,10 @@ public readonly record struct CloudLayers(uint Seed, Vector3 WindAxis, CloudLaye
     /// <summary>Finite authoring cap. A severe thunderstorm reaches a few hundred.</summary>
     public const float MaximumOpticalDepth = 512;
 
+    /// <summary>0 keeps smooth shapes. Up to 1, folds grow deeper and reach the base, walls lean, and a cloud hides the sky from
+    /// its own base. Fibres keep their shape.</summary>
+    public float Detail { get; init; }
+
     public CloudLayer this[int index] => index switch
     {
         0 => Low,
@@ -60,6 +64,6 @@ public readonly record struct CloudLayers(uint Seed, Vector3 WindAxis, CloudLaye
     private static float Top(in CloudLayer layer) => layer.IsPresent ? layer.BaseAltitudeMeters + layer.ThicknessMeters : 0;
 
     public bool IsValid(float planetRadiusMeters) => planetRadiusMeters is >= 1 and <= 1e9f &&
-        CloudIllumination.Unit(WindAxis) && (Low.IsPresent || Middle.IsPresent || High.IsPresent) &&
+        CloudIllumination.Unit(WindAxis) && Detail is >= 0 and <= 1 && (Low.IsPresent || Middle.IsPresent || High.IsPresent) &&
         Low.IsValid(planetRadiusMeters) && Middle.IsValid(planetRadiusMeters) && High.IsValid(planetRadiusMeters);
 }

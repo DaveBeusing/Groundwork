@@ -134,6 +134,7 @@ public sealed unsafe class D3D12DeviceSession : IDisposable
         PrefilterGraphicsRoot,
         DirectSunlit,
         TemporalForegroundClouds,
+        TemporalForegroundCloudDetail,
         VolumeForeground,
         SceneColorSky,
         SceneOutput,
@@ -314,7 +315,7 @@ public sealed unsafe class D3D12DeviceSession : IDisposable
                 AtlasPipelineSet.Solar or AtlasPipelineSet.FusedColor or AtlasPipelineSet.FusedLitRoot or
                     AtlasPipelineSet.Classifier or AtlasPipelineSet.Rates or AtlasPipelineSet.Prefilter or
                     AtlasPipelineSet.PrefilterGraphicsRoot or AtlasPipelineSet.DirectSunlit or
-                    AtlasPipelineSet.TemporalForegroundClouds or AtlasPipelineSet.VolumeForeground or
+                    AtlasPipelineSet.TemporalForegroundClouds or AtlasPipelineSet.TemporalForegroundCloudDetail or AtlasPipelineSet.VolumeForeground or
                     AtlasPipelineSet.SceneColorSky or AtlasPipelineSet.SceneOutput or
                     AtlasPipelineSet.VolumeOptical or AtlasPipelineSet.CloudNoise or AtlasPipelineSet.UserInterface or
                     AtlasPipelineSet.Water or AtlasPipelineSet.Rain or AtlasPipelineSet.PropShadow or

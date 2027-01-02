@@ -43,6 +43,7 @@ internal readonly record struct TemporalCloudView(Guid World, bool SessionGlobe,
             Width != last.Width || Height != last.Height || PlanetRadiusMeters != last.PlanetRadiusMeters ||
             Rays.ScreenScale != last.Rays.ScreenScale || Rays.ScreenBias != last.Rays.ScreenBias ||
             Layers.Seed != last.Layers.Seed || Layers.WindAxis != last.Layers.WindAxis ||
+            !Near(Layers.Detail, last.Layers.Detail, ShapeLimit) ||
             !SameLight(Lighting, last.Lighting) || !SameLens(Rays, last.Rays) ||
             Vector3.Dot(Vector3.Normalize(Rays.Forward), Vector3.Normalize(last.Rays.Forward)) < TurnLimit)
             return false;

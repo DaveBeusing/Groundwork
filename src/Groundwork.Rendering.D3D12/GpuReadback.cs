@@ -66,7 +66,12 @@ internal sealed unsafe partial class GpuDevice
                 Thread.Sleep(1);
             }
 
-            return readback.CopyPixels(width, height);
+            try { return readback.CopyPixels(width, height); }
+            catch (GpuNativeException error) when (gpu.IsRemoved)
+            {
+                // A removed device signals every fence, and the map alone does not say why it was removed.
+                throw new GpuNativeException($"Read GPU frame after device removal {Stopwatch.GetElapsedTime(started).TotalSeconds:F2} s behind its submission ({error.Message})", gpu.RemovedReason);
+            }
         }
         finally
         {

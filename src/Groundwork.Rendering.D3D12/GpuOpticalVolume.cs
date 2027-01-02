@@ -284,8 +284,8 @@ internal sealed unsafe partial class GpuDevice
     {
         if (sky.CloudLayers.HasValue)
         {
-            _recordingTemporalClouds = RequestsTemporalClouds(sky) && TryPrepareTemporalClouds(width, height, foreground: false);
-            return _recordingTemporalClouds || TryPrepareLayeredClouds(foreground: false);
+            _recordingTemporalClouds = RequestsTemporalClouds(sky) && TryPrepareTemporalClouds(width, height, foreground: false, HasCloudDetail(sky));
+            return _recordingTemporalClouds || TryPrepareLayeredClouds(foreground: false, HasCloudDetail(sky));
         }
         _recordingReducedClouds = RequestsReducedClouds(sky) && TryPrepareReducedClouds(width, height, foreground: false);
         return _recordingReducedClouds || TryPrepareVolumeCloudOpticalPipeline();
@@ -458,8 +458,8 @@ internal sealed unsafe partial class GpuDevice
         commands->OMSetRenderTargets(1, &rtv, false, null);
         commands->SetPipelineState(_recordingReducedClouds
             ? _recordingVolumeForeground ? _reducedCloudForegroundPipeline : _reducedCloudSkyPipeline
-            : _recordingTemporalClouds ? _recordingVolumeForeground ? _temporalForegroundPipeline : _temporalSkyPipeline
-            : frame.Sky.Value.CloudLayers.HasValue ? _recordingVolumeForeground ? _layeredForegroundPipeline : _layeredSkyPipeline
+            : _recordingTemporalClouds ? TemporalPipeline(_recordingVolumeForeground, HasCloudDetail(frame.Sky.Value))
+            : frame.Sky.Value.CloudLayers.HasValue ? LayeredPipeline(_recordingVolumeForeground, HasCloudDetail(frame.Sky.Value))
             : _recordingVolumeForeground ? _volumeForegroundOpticalPipeline :
             frame.Sky.Value.Clouds.HasValue ? _volumeCloudOpticalPipeline : _volumeOpticalPipeline);
         commands->SetGraphicsRootSignature(_recordingReducedClouds ? _reducedCloudRoot :
