@@ -29,7 +29,7 @@ internal sealed class RenderLampGrid
     // A lamp is no point. Closer than this its light stays the same.
     private const float LeastSquared = 0.01f;
     // White in every exposure, and small enough for the half floats of the scene with the glint of a smooth surface.
-    private const float BrightestLight = 4096;
+    internal const float BrightestLight = 4096;
 
     private static readonly float SliceScale = (Slices - 2) / MathF.Log2(LastMeters / FirstMeters);
     private static readonly float SliceShift = 1 - SliceScale * MathF.Log2(FirstMeters);
@@ -223,13 +223,22 @@ internal sealed class RenderLampGrid
 
     private static Vector3 Light(in Packed lamp, Vector3 position, Vector3 normal)
     {
+        var color = Color(lamp, position, out var toLight);
+        return color * Math.Clamp(Vector3.Dot(normal, toLight), 0, 1);
+    }
+
+    /// <summary>Light of one lamp on a surface that stands square to it, and the way to the lamp.</summary>
+    internal Vector3 ColorOf(int number, Vector3 position, out Vector3 toLight) => Color(Lamps[number], position, out toLight);
+
+    private static Vector3 Color(in Packed lamp, Vector3 position, out Vector3 toLight)
+    {
         var away = lamp.Position - position;
         var squared = Vector3.Dot(away, away);
         var share = squared * lamp.InverseSquaredRange;
         var window = Math.Clamp(1 - share * share, 0, 1);
-        away *= 1 / MathF.Sqrt(MathF.Max(squared, 0.000001f));
-        var cone = Math.Clamp(lamp.ConeShift - lamp.ConeScale * Vector3.Dot(away, lamp.Direction), 0, 1);
-        return lamp.Color * (window * window * cone * cone / MathF.Max(squared, LeastSquared) * Math.Clamp(Vector3.Dot(normal, away), 0, 1));
+        toLight = away * (1 / MathF.Sqrt(MathF.Max(squared, 0.000001f)));
+        var cone = Math.Clamp(lamp.ConeShift - lamp.ConeScale * Vector3.Dot(toLight, lamp.Direction), 0, 1);
+        return lamp.Color * (window * window * cone * cone / MathF.Max(squared, LeastSquared));
     }
 
     private static Packed Pack(in RenderLamp lamp)

@@ -837,7 +837,7 @@ public sealed class SceneOutputWaterSurfaceTests
     [TestMethod]
     public void InvalidValuesRejectTheScene()
     {
-        Assert.AreEqual(1072, Unsafe.SizeOf<WaterConstants>());
+        Assert.AreEqual(1084, Unsafe.SizeOf<WaterConstants>());
         var valid = Water(2);
         Assert.IsTrue(Scene(valid));
         foreach (var water in new[]

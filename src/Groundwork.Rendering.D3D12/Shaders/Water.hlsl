@@ -1,5 +1,6 @@
 // A sea around a planet, computed for each pixel. WaterSurface is the CPU reference and explains the steps.
 #include "CloudShadow.hlsli"
+#include "Lamps.hlsli"
 
 static const uint WaveCount = 24;
 // The long waves have a height that a viewer can see. The others only change the slope.
@@ -80,6 +81,8 @@ cbuffer WaterFrame : register(b0)
     float SeabedLight;
     // How far each breaking wave turns in the 0.35 seconds between two looks back: cosine and sine, for two waves each.
     float4 Turns[(TallWaves - FirstBreaking + 1) / 2];
+    // The camera among the lamps. Everything else counts from the camera.
+    float3 LampEye;
 };
 cbuffer WaterDraw : register(b1)
 {
@@ -572,12 +575,13 @@ float Fresnel(float cosine, float variance)
     return Normal + (1 - Normal) * pow(1 - cosine, 5 * exp(-2.69 * deviation)) / (1 + 22.7 * deviation * sqrt(deviation));
 }
 
-float3 Glint(float3 direction, float3 normal, float3 surface, float variance)
+// Share of a light that the waves reflect to the camera.
+float Glint(float3 light, float open, float3 direction, float3 normal, float3 surface, float variance)
 {
-    float height = dot(Sun, normal);
+    float height = dot(light, normal);
     if (!(height > -0.02))
         return 0;
-    float3 halfVector = Sun - direction;
+    float3 halfVector = light - direction;
     if (!(dot(halfVector, halfVector) > MinimumHalfVectorLengthSquared))
         return 0;
     float3 middle = normalize(halfVector);
@@ -585,8 +589,44 @@ float3 Glint(float3 direction, float3 normal, float3 surface, float variance)
     float square = cosine * cosine;
     float density = exp((1 - 1 / square) / variance) / (Pi * variance * square * square);
     float view = max(-dot(direction, surface), 0.05);
-    float fresnel = Normal + (1 - Normal) * pow(1 - saturate(dot(middle, Sun)), 5);
-    return SunLight * (Open * min(fresnel * density / (4 * view), 64) * Smooth(-0.02, 0.04, height));
+    float fresnel = Normal + (1 - Normal) * pow(1 - saturate(dot(middle, light)), 5);
+    return open * min(fresnel * density / (4 * view), 64) * Smooth(-0.02, 0.04, height);
+}
+
+struct WaterLamps
+{
+    // Light on even ice and on the slopes of foam, and what the waves reflect.
+    float3 Ice;
+    float3 Foam;
+    float3 Glint;
+};
+
+WaterLamps LampsOnWater(float2 pixel, float depth, float3 direction, float distance, float3 normal, float3 surface, float variance)
+{
+    WaterLamps light = (WaterLamps)0;
+    float3 local = LampEye + direction * distance;
+    uint4 shadows = LampShadowRows();
+    uint3 sets = LampSets(pixel, depth);
+    [loop] for (uint word = 0; word < LAMP_MASK_WORDS; word++)
+    {
+        uint bits = LampBits(sets, word);
+        [loop] while (bits != 0)
+        {
+            uint lamp = word * 32 + firstbitlow(bits);
+            bits &= bits - 1;
+            float3 away, toLight;
+            float3 color = LampColor(lamp, local, away, toLight);
+            // A lamp below the surface lights nothing on it.
+            [branch] if (any(color > 0) && dot(normal, toLight) > -0.02)
+            {
+                color *= LampVisibility(lamp, shadows, away, normal);
+                light.Ice += color * saturate(dot(normal, toLight));
+                light.Foam += color * saturate(dot(surface, toLight));
+                light.Glint += color * Glint(toLight, 1, direction, normal, surface, variance);
+            }
+        }
+    }
+    return light;
 }
 
 // Noise from -1 to 1 with cells of a kilometre and of a third of it.
@@ -656,9 +696,10 @@ float Floe(float3 place, float share, float footprint, out float3 albedo)
 }
 
 // Part of the surface that ice covers, and its radiance.
-float Ice(float3 direction, float distance, float3 normal, float facing, out float3 color)
+float Ice(float3 direction, float distance, float3 normal, float facing, out float3 color, out float3 albedo)
 {
     color = 0;
+    albedo = float3(0.70, 0.76, 0.81);
     float share = IceCover;
     if (share == 0)
         return 0;
@@ -680,7 +721,6 @@ float Ice(float3 direction, float distance, float3 normal, float facing, out flo
     float footprint = distance * PixelAngle * FloeScale / sqrt(facing);
     float mean = Smooth(0.2, 0.8, footprint);
     float cover = share * share * (1.6 - 0.7 * share);
-    float3 albedo = float3(0.70, 0.76, 0.81);
     [branch]
     if (mean < 1)
     {
@@ -739,15 +779,18 @@ WaterPixel Above(WaterVertex input, bool simple)
     // The cloud coordinates of water start at the camera.
     Open = CloudSunlight(direction * distance);
     float shore = Smooth(0, 0.12 + distance * distance * (6e-8 / DepthOffset), bottom);
-    float3 white;
-    float cover = Ice(direction, distance, normal, facing, white) * shore;
+    float3 white, albedo;
+    float cover = Ice(direction, distance, normal, facing, white, albedo) * shore;
     float3 color = white;
     float3 keep = 0;
+    float3 surface = normal;
+    float variance = Ripples;
+    float foam = 0;
     // Closed ice hides the water, its waves and the ground below.
     [branch]
     if (cover < 1)
     {
-        float variance, height = 0;
+        float height = 0;
         float3 before = 0;
         float strength = 0.3 + 0.7 * Smooth(0, 3, bottom);
         float3 slope;
@@ -755,7 +798,7 @@ WaterPixel Above(WaterVertex input, bool simple)
             slope = SimpleSlope(direction, distance, normal, facing, strength, variance);
         else
             slope = Slope(direction, distance, normal, facing, groups, strength, variance, height, before);
-        float3 surface = normalize(normal - slope);
+        surface = normalize(normal - slope);
         float cosine = clamp(-dot(direction, surface), 0.0001, 1);
         float fresnel = Fresnel(cosine, variance) * shore;
 
@@ -776,15 +819,23 @@ WaterPixel Above(WaterVertex input, bool simple)
         // Deep water sends back light of the sun and of the sky.
         float3 sunny = SunLight * max(dot(Sun, normal), 0);
         deep *= 1 - (1 - Open) * sunny / max(sunny + IceLight, 0.000001);
-        color = deep * (1 - through) * (1 - fresnel) + sky * fresnel + Glint(direction, normal, surface, variance) * shore;
+        color = deep * (1 - through) * (1 - fresnel) + sky * fresnel +
+            SunLight * Glint(Sun, Open, direction, normal, surface, variance) * shore;
         if (!simple)
         {
-            float foam = Foam(direction, distance, facing, height, before, bottom) * shore;
+            foam = Foam(direction, distance, facing, height, before, bottom) * shore;
             color = lerp(color, FoamAlbedo * (IceLight + SunLight * (Open * max(dot(Sun, surface), 0))), foam);
             keep *= 1 - foam;
         }
         color = lerp(color, white, cover);
         keep *= 1 - cover;
+    }
+    [branch]
+    if (LampsShine())
+    {
+        WaterLamps lamps = LampsOnWater(input.Position.xy, viewDepth, direction, distance, normal, surface, variance);
+        float3 open = lerp(lamps.Glint * shore, FoamAlbedo * lamps.Foam, foam);
+        color = min(color + lerp(open, albedo * lamps.Ice, cover), LAMP_BRIGHTEST);
     }
 
     // The scene behind already carries the fog of its own distance, which is close to this one where it shows.
@@ -870,8 +921,8 @@ WaterPixel UnderwaterPS(WaterVertex input)
         float outside = 1 - WaterIndex * WaterIndex * (1 - cosine * cosine);
         float fresnel = outside > 0 ? Fresnel(sqrt(max(outside, 0)), variance) : 1;
         // Ice lies on the water without air between, so it is no mirror. A little light comes through it, mostly blue.
-        float3 white;
-        float cover = Ice(direction, distance, normal, facing, white);
+        float3 white, albedo;
+        float cover = Ice(direction, distance, normal, facing, white, albedo);
         keep = through * ((1 - fresnel) * (1 - cover));
         color = deep * (1 - keep - through * cover) + through * cover * white * float3(0.06, 0.14, 0.18);
     }

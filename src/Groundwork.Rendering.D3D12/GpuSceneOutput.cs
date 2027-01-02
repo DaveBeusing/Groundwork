@@ -126,8 +126,8 @@ internal sealed unsafe partial class GpuDevice
             var heapDescription = new D3D12_DESCRIPTOR_HEAP_DESC
             {
                 Type = D3D12_DESCRIPTOR_HEAP_TYPE.D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV,
-                // Color, depth, and for water the shade of the clouds: one that stays empty, one with the map.
-                NumDescriptors = 4,
+                // Color, depth, and for water the shade of the clouds and the shadows of the lamps: each one that stays empty and one with the map.
+                NumDescriptors = 6,
                 Flags = D3D12_DESCRIPTOR_HEAP_FLAGS.D3D12_DESCRIPTOR_HEAP_FLAG_SHADER_VISIBLE,
             };
             ID3D12DescriptorHeap* heap = null;
@@ -136,6 +136,8 @@ internal sealed unsafe partial class GpuDevice
             _sceneColorSrv = heap;
             CreateCloudShadowView(null, SceneColorDescriptor(WaterNoCloudShadow));
             _waterFindsCloudShadow = false;
+            WriteLampShadowDescriptor(false, SceneColorDescriptor(WaterNoLampShadows));
+            _waterFindsLampShadows = false;
         }
         if (TryAcquirePipeline(SceneColorSession, _device, D3D12DeviceSession.AtlasPipelineSet.SceneOutput,
             ref _sceneOutputRoot, ref _sceneOutputPipeline))
