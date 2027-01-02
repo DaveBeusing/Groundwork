@@ -134,23 +134,23 @@ public sealed partial class PresentationSmokeTests
     {
         const int width = 192, height = 96;
         var diagnostics = new ResourceDiagnostics();
-        using var gpu = SceneOutputDevice(new(2, SmoothEdges: true), diagnostics);
-        using var reference = SceneOutputDevice(new(2, SmoothEdges: true));
         var atlas = InterfaceTestAtlas();
         var scene = SceneOutputScene() with { Fog = null };
+        // Both devices would share one native device, so the first one closes before the second one counts its objects.
+        var expected = new OffscreenFrame[4];
+        using (var reference = SceneOutputDevice(new(2, SmoothEdges: true)))
+        {
+            for (ulong sequence = 1; sequence <= 4; sequence++)
+                expected[sequence - 1] = GpuDevice.RenderOffscreen(reference, width, height, Frame(sequence));
+            CloseFilteringDevice(reference);
+        }
+        using var gpu = SceneOutputDevice(new(2, SmoothEdges: true), diagnostics);
         for (ulong sequence = 1; sequence <= 4; sequence++)
         {
-            // Every frame stops halfway, so one more step would show. The last one has no effects again.
-            var image = new RenderImage
-            {
-                AutoExposure = adapts ? WholeExposure with { BiasStops = sequence % 2 * 3, Seconds = 0.1 * sequence } : null,
-                Glow = glow, Dither = true,
-            };
-            var frame = new RenderFrame(sequence, new(.02f, .05f, .01f, 1), scene) { Image = sequence == 4 ? null : image };
             gpu.CurrentInterface = null;
-            var drawn = GpuDevice.RenderOffscreen(gpu, width, height, frame);
+            var drawn = GpuDevice.RenderOffscreen(gpu, width, height, Frame(sequence));
             // The images between two scenes change nothing for the second one.
-            AssertSameImage(GpuDevice.RenderOffscreen(reference, width, height, frame), drawn);
+            AssertSameImage(expected[sequence - 1], drawn);
             gpu.KeepPresentedSceneImage();
             foreach (var list in new[] { null, InterfaceTestList(atlas), null })
             {
@@ -163,8 +163,17 @@ public sealed partial class PresentationSmokeTests
             }
         }
         CloseFilteringDevice(gpu);
-        CloseFilteringDevice(reference);
         Assert.AreEqual(0UL, gpu.FinalDebugSummary!.Warnings);
+
+        // Every frame stops halfway, so one more step would show. The last one has no effects again.
+        RenderFrame Frame(ulong sequence) => new(sequence, new(.02f, .05f, .01f, 1), scene)
+        {
+            Image = sequence == 4 ? null : new()
+            {
+                AutoExposure = adapts ? WholeExposure with { BiasStops = sequence % 2 * 3, Seconds = 0.1 * sequence } : null,
+                Glow = glow, Dither = true,
+            },
+        };
     }
 
     [TestMethod, TestCategory("WindowsDesktopSmoke")]
