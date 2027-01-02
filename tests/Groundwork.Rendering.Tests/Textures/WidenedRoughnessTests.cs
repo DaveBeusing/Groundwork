@@ -1,6 +1,7 @@
 using System.Buffers.Binary;
 using System.Numerics;
 using System.Security.Cryptography;
+using Groundwork.Rendering.Materials;
 using Groundwork.Rendering.Textures;
 
 namespace Groundwork.Rendering.Tests.Textures;
@@ -88,8 +89,97 @@ public sealed class WidenedRoughnessTests
         }
     }
 
+    /// <summary>With bump light the mean over places and lights keeps 3 % up to a slant of 69 degrees. Only lights above the ground
+    /// count, because the shader lets no others through.</summary>
     [TestMethod]
-    public void OnlyRedOfSmallerMipsChanges()
+    [DataRow(0.30f, 0.8f, 0.25, DisplayName = "Wet rock")]
+    [DataRow(0.20f, 1f, 0.45, DisplayName = "Dull rock")]
+    [DataRow(0.15f, 0.4f, 0.12, DisplayName = "Ice")]
+    public void DistantBumpsKeepTheirLightAtAFlatView(float bumps, float strength, double roughness)
+    {
+        const int Places = 120, Rings = 20, Turns = 16;
+        var normal = Bumps(bumps);
+        var plain = Flat(roughness);
+        var wide = Widen(normal, plain, strength);
+        double off = 0, offBefore = 0, middleOff = 0;
+        foreach (var tilt in new[] { 0.2f, 0.8f, 1.2f })
+        {
+            var view = new Vector3(MathF.Sin(tilt), 0, MathF.Cos(tilt));
+            for (var level = 2; level < normal.Mips.Length - 1; level += 2)
+            {
+                var sums = new (double Exact, double Before, double After, double Middle, double ExactMiddle)[Places];
+                Parallel.For(0, Places, number => sums[number] = Sum(level, new(number * 37 % Size + 0.31f, number * 59 % Size + 0.17f)));
+                var exact = sums.Sum(static sum => sum.Exact);
+                double before = sums.Sum(static sum => sum.Before) / exact, after = sums.Sum(static sum => sum.After) / exact;
+                var middle = sums.Sum(static sum => sum.Middle) / sums.Sum(static sum => sum.ExactMiddle);
+                Console.WriteLine(FormattableString.Invariant($"tilt {tilt} level {level}: before {before:F3}, after {after:F3}, middle {middle:F3}"));
+                middleOff = Math.Max(middleOff, Math.Abs(middle - 1));
+                off = Math.Max(off, Math.Abs(after - 1));
+                offBefore = Math.Max(offBefore, Math.Abs(before - 1));
+            }
+
+            (double, double, double, double, double) Sum(int level, Vector2 place)
+            {
+                var fine = Enumerable.Range(0, 256).Select(index =>
+                    Bump(0, place + new Vector2((index % 16 + 0.5f) / 16 - 0.5f, (index / 16 + 0.5f) / 16 - 0.5f) * (1 << level))).ToArray();
+                var mean = Bump(level, place);
+                var sample = Sample(wide, level, place);
+                double exact = 0, before = 0, after = 0;
+                for (var ring = 0; ring < Rings; ring++)
+                for (var turn = 0; turn < Turns; turn++)
+                {
+                    // Halfway vectors over the whole sky, closer to each other in the middle, where the highlight is.
+                    var step = (ring + 0.5f) / Rings;
+                    var slope = 4 * step * step * step;
+                    var (sine, cosine) = MathF.SinCos(MathF.Tau * (turn + 0.5f) / Turns);
+                    var half = Vector3.Normalize(new(slope * cosine, slope * sine, 1));
+                    var light = 2 * Vector3.Dot(view, half) * half - view;
+                    if (light.Z <= 0 || Vector3.Dot(view, half) <= 0)
+                        continue;
+                    var area = slope * step * step * half.Z * half.Z * half.Z * Vector3.Dot(view, half);
+                    foreach (var bump in fine)
+                        exact += area * Light(bump, view, light, roughness) / fine.Length;
+                    before += area * Light(mean, view, light, sample.X);
+                    after += area * BumpLight.Evaluate(mean, view, light, new(0.05f), 0, sample.X, sample.Y).X;
+                }
+                var mirrored = new Vector3(-view.X, 0, view.Z);
+                return (exact, before, after, BumpLight.Evaluate(mean, view, mirrored, new(0.05f), 0, sample.X, sample.Y).X,
+                    fine.Average(bump => Light(bump, view, mirrored, roughness)));
+            }
+        }
+        Assert.IsLessThan(0.03, off);
+        Assert.IsGreaterThan(0.05, offBefore);
+        Assert.IsLessThan(0.10, middleOff);
+
+        Vector3 Bump(int level, Vector2 place)
+        {
+            var value = Sample(normal, level, place) * 2 - Vector3.One;
+            return Vector3.Normalize(new(value.X * strength, value.Y * strength, value.Z));
+        }
+    }
+
+    /// <summary>A surface without lost bumps keeps its old light, and no values break the formula.</summary>
+    [TestMethod]
+    public void BumpLightJoinsThePlainLight()
+    {
+        var random = new Random(628);
+        for (var round = 0; round < 2000; round++)
+        {
+            Vector3 normal = Any(), view = Any(), light = Any();
+            if (Vector3.Dot(normal, view) < 0.05f || Vector3.Dot(normal, light) < 0.05f)
+                continue;
+            var roughness = 0.1 + 0.9 * random.NextDouble();
+            var plain = Light(normal, view, light, roughness);
+            Assert.AreEqual(plain, BumpLight.Evaluate(normal, view, light, new(0.05f), 0, roughness, roughness).X, 1e-4 * plain + 1e-6);
+            foreach (var fine in new[] { 0, 0.1, 0.5 })
+                Assert.IsTrue(BumpLight.Evaluate(normal, view, light, new(0.05f), 0.5f, roughness, fine) is { X: >= 0 and < 1000 });
+        }
+
+        Vector3 Any() => Vector3.Normalize(new(random.NextSingle() * 2 - 1, random.NextSingle() * 2 - 1, random.NextSingle() * 2 - 1));
+    }
+
+    [TestMethod]
+    public void OnlyGreenAndRedOfSmallerMipsChange()
     {
         // 77 in alpha and the odd size show that nothing else is touched and that uneven mips work.
         var normal = Cook(TextureSemantic.Normal, static (x, y) => new((x * 37 + y * 11) % 200 / 255f, (x * 13 + y * 29) % 200 / 255f, 0.9f), 13, 7);
@@ -99,12 +189,20 @@ public sealed class WidenedRoughnessTests
         Assert.AreEqual(TextureSemantic.Data, wide.Semantic);
         Assert.IsTrue(roughness.Mips.SequenceEqual(wide.Mips));
         for (var index = 0; index < wide.Payload.Length; index++)
-            if (index < wide.Mips[1].Offset || index % 4 != 0)
+            if (index % 4 == 1)
+            {
+                // Green holds the roughness without the lost slopes.
+                if (index < wide.Mips[1].Offset)
+                    Assert.AreEqual(roughness.Payload[index - 1], wide.Payload[index]);
+                else
+                    Assert.IsLessThan(wide.Payload[index - 1], wide.Payload[index]);
+            }
+            else if (index < wide.Mips[1].Offset || index % 4 != 0)
                 Assert.AreEqual(roughness.Payload[index], wide.Payload[index]);
             else
                 Assert.IsGreaterThan(roughness.Payload[index], wide.Payload[index]);
         // The same bytes on every processor.
-        Assert.AreEqual("sha256:be559af41ada844c6a71cd76ac4baf82e3e3328416ec875d9368029bd532fcc5", wide.AssetId);
+        Assert.AreEqual("sha256:b399e2af478060dec421e8b94c4ada2c56a8ab12f160877104bb10450c8ca5e6", wide.AssetId);
         Assert.AreEqual(TextureCookError.None, TextureCooker.ReadCooked(wide.CanonicalBytes, wide.AssetId, Limits, out var read));
         Assert.IsTrue(wide.CanonicalBytes.SequenceEqual(read!.CanonicalBytes));
         Assert.AreNotEqual(wide.AssetId, Widen(normal, roughness, 0.7f).AssetId);
@@ -118,8 +216,9 @@ public sealed class WidenedRoughnessTests
     {
         var roughness = Flat(0.3);
         var tilted = Cook(TextureSemantic.Normal, static (_, _) => new(0.8f, 0.5f, 0.9f));
-        Assert.IsTrue(roughness.Payload.SequenceEqual(Widen(tilted, roughness, 1).Payload));
-        Assert.IsTrue(roughness.Payload.SequenceEqual(Widen(Bumps(0.3f), roughness, 0).Payload));
+        foreach (var same in new[] { Widen(tilted, roughness, 1), Widen(Bumps(0.3f), roughness, 0) })
+            for (var index = 0; index < same.Payload.Length; index++)
+                Assert.AreEqual(roughness.Payload[index % 4 == 1 ? index - 1 : index], same.Payload[index]);
         // Normals in all directions stay within the range.
         var wild = Cook(TextureSemantic.Normal, static (x, y) => new(x % 2, y % 2, 0));
         var wide = Widen(wild, roughness, 1e30f);
@@ -136,7 +235,10 @@ public sealed class WidenedRoughnessTests
         var half = Widen(normal, Flat(0.4), 0.4f, 0.5f);
         Assert.AreNotEqual(Widen(normal, Flat(0.4), 0.4f).AssetId, half.AssetId);
         for (var index = 0; index < one.Payload.Length; index += 4)
+        {
             Assert.AreEqual(one.Payload[index], half.Payload[index] / 2d, 1);
+            Assert.AreEqual(one.Payload[index + 1], half.Payload[index + 1] / 2d, 1);
+        }
     }
 
     [TestMethod]

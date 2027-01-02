@@ -60,7 +60,7 @@ frame_filter_additions = {
     ),
     "Verify portable optical composition and material basis": (
         'FullyQualifiedName~CloudLightingTests|FullyQualifiedName~GroundFogFieldTests',
-        'FullyQualifiedName~CloudLightingTests|FullyQualifiedName~CloudLayerFieldTests|FullyQualifiedName~CloudLightRayValidationTests|FullyQualifiedName~RenderIceDirectionTests|FullyQualifiedName~Groundwork.Rendering.Tests.UserInterface|FullyQualifiedName~RendererFrameAdmissionTests|FullyQualifiedName~GroundFogFieldTests',
+        'FullyQualifiedName~CloudLightingTests|FullyQualifiedName~CloudLayerFieldTests|FullyQualifiedName~CloudLightRayValidationTests|FullyQualifiedName~RenderIceDirectionTests|FullyQualifiedName~Groundwork.Rendering.Tests.UserInterface|FullyQualifiedName~RendererFrameAdmissionTests|FullyQualifiedName~GroundFogFieldTests|FullyQualifiedName~NearLightTests',
     ),
     "Verify bounded loose-body fleet and collision equivalence": (
         'FullyQualifiedName~VolumePhysics|FullyQualifiedName~ManagedSha256',

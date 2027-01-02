@@ -8,7 +8,7 @@ internal static class TextureLostSlopes
     // Normals that lean this far away from the mean of their texel would count without limit.
     private const double LeastFacing = 0.25;
 
-    /// <summary>Writes the red channel of one mip. The full size stays as it is.</summary>
+    /// <summary>Writes one mip: red gets the widened roughness and green the one without the lost slopes.</summary>
     /// <param name="strength">Strength of the normal map in its material. It scales the slopes as the shader does.</param>
     /// <param name="factor">What the shader multiplies the map with.</param>
     internal static void Widen(ReadOnlySpan<byte> normals, ReadOnlySpan<byte> roughness, TextureMip full, TextureMip mip, double strength,
@@ -55,6 +55,7 @@ internal static class TextureLostSlopes
                 // GGX alpha is the square of the roughness, and its square is the spread of the slopes along both axes together.
                 var alpha = Math.Sqrt((lost / share + own) / ((double)full.Width * full.Height) + blended / share);
                 output[texel] = (byte)(Math.Min(Math.Sqrt(alpha), 1) * 255 + 0.5);
+                output[texel + 1] = (byte)(Math.Sqrt(Math.Sqrt(own / ((double)full.Width * full.Height))) * 255 + 0.5);
             }
         }
     }
