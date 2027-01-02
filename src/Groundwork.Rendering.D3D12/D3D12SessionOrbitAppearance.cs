@@ -94,7 +94,8 @@ public sealed partial class D3D12Renderer
         _retirementHooks = retirementHooks;
     }
 
-    /// <summary>Builds an orbital mesh with radial normals and per-triangle canonical triplanar mapping.</summary>
+    /// <summary>Builds an orbital mesh with per-triangle canonical triplanar mapping. It keeps the normals of the source. Without
+    /// them the radial ones light it like a smooth ball.</summary>
     /// <remarks>Supply one authoritative planet-centred position and nonzero material ID per source vertex.
     /// Source positions must be the float projections of those canonical positions. A triangle wider than
     /// the mapping window keeps its material fallback. Every triangle gets its own vertices while they fit. A larger
@@ -126,7 +127,8 @@ public sealed partial class D3D12Renderer
                 throw new ArgumentException("Orbital appearance requires nonzero canonical positions and material IDs.");
 
             var outward = new Vector3((float)(point.X / length), (float)(point.Y / length), (float)(point.Z / length));
-            samples[vertex] = new(mapping, materialIds[vertex], PackedTerrainNormal.Encode(outward),
+            samples[vertex] = new(mapping, materialIds[vertex],
+                source.PackedNormals.IsEmpty ? PackedTerrainNormal.Encode(outward) : source.PackedNormals[vertex],
                 source.Colors.IsEmpty ? uint.MaxValue : source.Colors[vertex]);
         }
 

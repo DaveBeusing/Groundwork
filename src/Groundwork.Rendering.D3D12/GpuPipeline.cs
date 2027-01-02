@@ -1407,6 +1407,8 @@ internal sealed unsafe partial class GpuDevice
         {
             sunDirection = PackLight(scene, sun, 1);
             sunDirect = new(sun.Direct, 0);
+            // Route one leaves this lane to the planet that hides the sun.
+            fogDepth.W = sun.PlanetRadiusMeters;
             sunAmbient = new(sun.Ambient, 0);
             if (scene is { TerrainGrainOffset: { } grain, TerrainMaterial: null })
             {
@@ -1496,7 +1498,7 @@ internal sealed unsafe partial class GpuDevice
     // This shader reads the frame's half-scaled world eye from the unused tint register.
     private static DrawConstants PrepareAppearanceDrawConstants(in DrawConstants lighting, in RenderScene scene) => lighting with
     {
-        Tint = new(HalfEye(scene.View), 0),
+        Tint = new(HalfEye(scene.View), scene.Sunlight?.PlanetRadiusMeters ?? 0),
         SunDirection = ParallelLight(lighting, scene.View),
         SunDirect = new(MaterialDirect(scene), lighting.SunDirect.W),
     };

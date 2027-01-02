@@ -81,6 +81,16 @@ public sealed partial class PresentationSmokeTests
                 CollectionAssert.AreEqual(bright.ColorAt(x, sampleY).ToArray(), full.ColorAt(x, sampleY).ToArray());
                 Assert.IsGreaterThan(pale.ColorAt(x, sampleY)[1] + 10, full.ColorAt(x, sampleY)[1]);
             }
+            // The quads lie below the centre of the planet and the sun above it. A planet as large as their distance hides it.
+            var night = Read(24, shadow: false, original, change: static light => light with { Direct = Vector3.Zero });
+            var behind = Read(24, shadow: false, original, planetRadius: 24);
+            var beside = Read(24, shadow: false, original, planetRadius: 1);
+            foreach (var x in new[] { rockX, oreX })
+            {
+                CollectionAssert.AreEqual(night.ColorAt(x, sampleY).ToArray(), behind.ColorAt(x, sampleY).ToArray());
+                CollectionAssert.AreEqual(unshadowed.ColorAt(x, sampleY).ToArray(), beside.ColorAt(x, sampleY).ToArray());
+                Assert.IsGreaterThan(night.ColorAt(x, sampleY)[1] + 10, unshadowed.ColorAt(x, sampleY)[1]);
+            }
             if (materialWitness is not null)
                 materialWitness(Read(24, shadow: false, original, lightScale: .08f));
             Assert.AreEqual(disabled.DepthAt(rockX, sampleY), unshadowed.DepthAt(rockX, sampleY));
@@ -212,7 +222,7 @@ public sealed partial class PresentationSmokeTests
             AssertCleanDiagnostics(new(gpu.Adapter, gpu.DebugLayerEnabled, gpu.DredEnabled, gpu.FinalDebugSummary, null), true);
 
         OffscreenFrame Read(double receiverDepth, bool shadow, GpuTerrainMaterialSet? materials = null, Vector3? sun = null, float lightScale = 1,
-            Func<RenderSunlight, RenderSunlight>? change = null)
+            Func<RenderSunlight, RenderSunlight>? change = null, float planetRadius = 0)
         {
             var camera = new VolumeCamera(identity, new(0, 0, receiverDepth - 24), -Vector3.UnitZ, Vector3.UnitY,
                 0.65f, 0.1f, 100, Vector4.One, Vector4.Zero)
@@ -223,6 +233,8 @@ public sealed partial class PresentationSmokeTests
             if (change is not null)
                 camera = camera with { Sunlight = change(camera.Sunlight!.Value) };
             Assert.IsTrue(D3D12Renderer.TryCreateVolumeFrame(camera, ++sequence, out var frame));
+            if (planetRadius > 0)
+                frame = frame with { Scene = frame.Scene!.Value with { Sunlight = camera.Sunlight!.Value with { PlanetRadiusMeters = planetRadius } } };
             gpu.SelectTerrainMaterials(materials, stream);
             return GpuDevice.RenderOffscreen(gpu, width, height, frame);
         }

@@ -11,7 +11,8 @@ cbuffer Frame : register(b0)
 #if defined(TERRAIN_PBR)
 #if defined(TERRAIN_APPEARANCE)
     float3 PbrHalfEye;
-    float PbrEyePadding;
+    // Radius of the planet that hides the sun, or zero. See PlanetSunlight.
+    float PbrPlanetRadius;
 #else
     float3 PbrBaseColor;
     float PbrMetallic;
@@ -191,6 +192,16 @@ VertexOutput VSTerrainAppearance(float3 position : POSITION, float4 color : COLO
 #define LAMP_BRDF
 #endif
 #include "Lamps.hlsli"
+
+// Part of the sunlight that passes the body of a planet around the origin, as RenderSunlight.PassPlanet computes it.
+float PlanetSunlight(float3 local, float radius, float3 toLight)
+{
+    [branch] if (radius <= 0)
+        return 1;
+    float inverse = rsqrt(max(dot(local, local), 1));
+    float low = min(radius * inverse, 1);
+    return smoothstep(0, 0.12, dot(local, toLight) * inverse + sqrt(1 - low * low));
+}
 #if !defined(NO_GROUND_SNOW)
 #include "SnowGround.hlsli"
 #else
@@ -367,7 +378,11 @@ float4 Shade(VertexOutput input, float visibility, float4 albedo)
             color.rgb *= SunAmbient.rgb + direct * visibility * facing * saturate(dot(normal, toLight));
         }
         else if (magnitude > 0)
+        {
+            // Props without their own sunlight also take route one, but have no normals.
+            visibility *= route == 1 ? PlanetSunlight(input.Local, FogDepth.w, toLight) : 1;
             color.rgb *= SunAmbient.rgb + direct * visibility * saturate(dot(input.Normal * rsqrt(magnitude), toLight));
+        }
         else
             color.rgb *= SunAmbient.rgb;
         color.a = cliffs ? 1 : color.a;
@@ -854,6 +869,9 @@ float3 DirectBrdf(float3 normal, float3 view, float normalLight, float normalVie
 float4 ShadeTerrainPbr(VertexOutput input, float shadow)
 {
     shadow *= CloudSunlight(input.Local);
+#if defined(TERRAIN_APPEARANCE)
+    shadow *= PlanetSunlight(input.Local, PbrPlanetRadius, SunDirection);
+#endif
     // The final cascade visibility already includes PCF, blends and distance fade.
     // Ambient/emissive/fog do not consume the direct BRDF or its material maps.
     float3 geometricNormal = UnitOrZero(input.Normal);
@@ -917,6 +935,9 @@ float4 ShadeTerrainPbr(VertexOutput input, float shadow)
 float4 ShadeTerrainPbr(VertexOutput input, float shadow)
 {
     shadow *= CloudSunlight(input.Local);
+#if defined(TERRAIN_APPEARANCE)
+    shadow *= PlanetSunlight(input.Local, PbrPlanetRadius, SunDirection);
+#endif
 #if defined(TERRAIN_APPEARANCE)
     float3 normal = UnitOrZero(input.Normal);
     float3 geometricNormal = normal;

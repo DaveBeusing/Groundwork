@@ -672,7 +672,8 @@ public sealed partial class D3D12Renderer
                 ? new((float)camera.View.Frame.Origin.X, (float)camera.View.Frame.Origin.Y, (float)camera.View.Frame.Origin.Z, cliffs)
                 : null,
         }) { Sky = camera.Sky, Image = camera.Image };
-        return frame.IsValid;
+        // Volume terrain counts from its render origin and not from the centre of the planet.
+        return frame.IsValid && camera.Sunlight is not { PlanetRadiusMeters: > 0 };
     }
 
     private static Vector3 GrainOffset(in PlanetVector origin)

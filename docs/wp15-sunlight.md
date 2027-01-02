@@ -18,6 +18,18 @@ material, and its shadows are pale. `RenderSunlight.FullOnMaterials` scales the
 direct light of these draws by pi on the CPU. It is off by default, changes no
 shader and costs no GPU time. Lamps are not affected.
 
+Meshes of a whole planet count their positions from its centre. `RenderMesh.Create`
+takes one normal per vertex for them, and `TryBuildOrbitalTerrainMesh` keeps it, so
+mountains show a lit and a shaded side from orbit. Without normals the textured mesh
+takes the radial ones, which light it like a smooth ball, and a plain mesh gets
+ambient light only. `RenderSunlight.PlanetRadiusMeters` lets the body of the planet
+hide the sun. Slopes behind its edge then stay dark even if they lean towards the
+sun, and a summit keeps the light longer than the valley. The light fades over about
+seven degrees above the visible edge. The shader reads the radius from an unused lane
+of the frame constants and skips the test when it is zero. Volume terrain, shadow maps
+and a light at the eye cannot be combined with it, and terrain with a single material
+ignores it. The GPU time is not measured yet.
+
 The volume path stores the unit normal as three signed 10-bit integers scaled
 by 511, with two spare bits. Component rounding gives a vector error of at
 most sqrt(3)/1022 before renormalization, or at most 0.10 degrees of angular

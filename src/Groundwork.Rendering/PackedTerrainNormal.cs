@@ -1,6 +1,6 @@
 using System.Numerics;
 
-namespace Groundwork.Rendering.D3D12;
+namespace Groundwork.Rendering;
 
 internal static class PackedTerrainNormal
 {

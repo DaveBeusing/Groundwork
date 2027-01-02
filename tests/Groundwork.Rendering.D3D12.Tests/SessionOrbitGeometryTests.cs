@@ -36,6 +36,18 @@ public sealed class SessionOrbitGeometryTests
     }
 
     [TestMethod]
+    public void OrbitalVerticesKeepTheNormalsOfTheirSource()
+    {
+        Vector3[] positions = [new(-2, -1, 4096), new(2, -1, 4096), new(2, 1, 4096), new(-2, 1, 4096)];
+        Vector3[] normals = [new(3, 0, 4), Vector3.UnitY, Vector3.UnitX, new(0, -2, 2)];
+        var source = RenderMesh.Create(positions, [0, 1, 2, 0, 2, 3], [], normals);
+        Assert.IsTrue(D3D12Renderer.TryBuildOrbitalTerrainMesh(source, Points, [7, 7, 7, 7], out var mesh));
+        CollectionAssert.AreEqual(source.Indices.ToArray().Select(index => PackedTerrainNormal.Encode(normals[index])).ToArray(),
+            mesh!.PackedNormals.ToArray());
+        Assert.ThrowsExactly<ArgumentException>(() => RenderMesh.Create(positions, [0, 1, 2], [], [Vector3.UnitX]));
+    }
+
+    [TestMethod]
     public void WideOrbitalTriangleUsesTheExistingMaterialFallback()
     {
         var source = RenderMesh.Create([new(-1250, 0, 4096), new(1250, 0, 4096), new(0, 5, 4096)], [0, 1, 2]);
