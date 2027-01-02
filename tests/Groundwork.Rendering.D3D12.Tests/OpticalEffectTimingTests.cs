@@ -9,7 +9,7 @@ public sealed partial class PresentationSmokeTests
     private static readonly JsonSerializerOptions OpticalTimingJson = new() { WriteIndented = true };
 
     private sealed record OpticalEffect(string Name, RenderSky Sky, bool KeepsHistory = false, float Rain = 0, float Snow = 0, bool Water = false,
-        bool Ground = false, bool Grain = false, bool Rock = false, bool Occlusion = false, bool Shadow = false, bool Engines = false, bool Particles = false, bool Large = false, Vector2? Smoke = null, int Smokes = 1);
+        bool Ground = false, bool Grain = false, bool Rock = false, bool Occlusion = false, bool Shadow = false, bool Engines = false, bool Particles = false, bool Large = false, Vector2? Smoke = null, int Smokes = 1, bool Lightning = false);
 
     private sealed record OpticalEffectTiming(string View, string Effect, int Width, int Height, double MedianMicroseconds,
         double P95Microseconds, double MedianAboveAirMicroseconds, double[] Microseconds, SkyGpuCloudPasses MedianCloudPasses,
@@ -17,7 +17,8 @@ public sealed partial class PresentationSmokeTests
         double MedianOcclusionMicroseconds, double MedianCloudShadowMicroseconds,
         double MedianPlumesMicroseconds,
         double MedianParticlesMicroseconds,
-        double MedianSmokeMicroseconds);
+        double MedianSmokeMicroseconds,
+        double MedianLightningMicroseconds);
 
     [TestMethod, TestCategory("WindowsDesktopSmoke")]
     public async Task OpticalEffectGpuTimings()
@@ -46,7 +47,7 @@ public sealed partial class PresentationSmokeTests
             Assert.AreEqual("warp", report.RootElement.GetProperty("adapterKind").GetString());
             var timings = report.RootElement.GetProperty("timings").EnumerateArray().ToArray();
             // Five globe views include temporal layers; closed ice and lake add two rows.
-            Assert.HasCount(30 + 5 * 4 + 2, timings);
+            Assert.HasCount(31 + 5 * 4 + 2, timings);
             foreach (var timing in timings)
             {
                 var effect = timing.GetProperty("Effect").GetString()!;
@@ -62,6 +63,7 @@ public sealed partial class PresentationSmokeTests
                 Assert.AreEqual(effect.Contains("-rain", StringComparison.Ordinal) || effect.Contains("snow", StringComparison.Ordinal),
                     timing.GetProperty("MedianRainMicroseconds").GetDouble() > 0, effect);
                 Assert.AreEqual(effect.Contains("smoke", StringComparison.Ordinal), timing.GetProperty("MedianSmokeMicroseconds").GetDouble() > 0, effect);
+                Assert.AreEqual(effect == "layers-lightning", timing.GetProperty("MedianLightningMicroseconds").GetDouble() > 0, effect);
                 Assert.AreEqual(effect.Contains("water", StringComparison.Ordinal),
                     timing.GetProperty("MedianWaterMicroseconds").GetDouble() > 0, effect);
                 Assert.AreEqual(effect == "ground-occlusion", timing.GetProperty("MedianOcclusionMicroseconds").GetDouble() > 0, effect);
@@ -149,7 +151,8 @@ public sealed partial class PresentationSmokeTests
                 { Sky = effect.Sky, Particles = effect.Particles ? NextParticles(effect.Large) : null, Rain = effect.Rain > 0 ? NaturalRain(camera, effect.Rain) with { Snow = effect.Snow } : null,
                     Water = effect.Water ? NaturalWater(camera, .5) : null, CloudShadows = effect.Shadow ? new(1) : null,
                     Plumes = effect.Engines ? FourEngines(camera) : null,
-                    Smokes = effect.Smoke is { } radii ? Smokes(camera, radii, effect.Smokes) : null };
+                    Smokes = effect.Smoke is { } radii ? Smokes(camera, radii, effect.Smokes) : null,
+                    Lightning = effect.Lightning ? Strike(camera) : null };
         }
 
         using (var gpu = SessionGlobeDevice(warp: warp, diagnostics: warp))
@@ -209,7 +212,7 @@ public sealed partial class PresentationSmokeTests
             frames,
             debugLayerAndDred = warp,
             stableClock,
-            scope = "OpticalComposite pass, Rain pass, Plumes pass, Particles pass, Smoke pass, water passes, ambient occlusion passes and last terrain pass, GPU timestamps",
+            scope = "OpticalComposite pass, Rain pass, Plumes pass, Particles pass, Smoke pass, Lightning pass, water passes, ambient occlusion passes and last terrain pass, GPU timestamps",
             timings,
         }, OpticalTimingJson));
 
@@ -234,7 +237,8 @@ public sealed partial class PresentationSmokeTests
                     Percentile(samples[index], .5, value => value.CloudShadowMicroseconds),
                     Percentile(samples[index], .5, value => value.PlumesMicroseconds),
                     Percentile(samples[index], .5, value => value.ParticlesMicroseconds),
-                    Percentile(samples[index], .5, value => value.SmokeMicroseconds)));
+                    Percentile(samples[index], .5, value => value.SmokeMicroseconds),
+                    Percentile(samples[index], .5, value => value.LightningMicroseconds)));
                 Console.WriteLine($"OPTICAL EFFECT {view} {names[index]}: {size.Width}x{size.Height}; median={median:0.0} us; " +
                     $"p95={p95:0.0} us; aboveAir={above:0.0} us; frames={samples[index].Count}");
             }
@@ -327,6 +331,10 @@ public sealed partial class PresentationSmokeTests
             (count == 1 ? 0 : index * 5 % 16 - 7.5f) * right, radii.Y, .3f, 6, 629 + (uint)index) { Up = camera.Up })]);
     }
 
+    // One bolt ahead at the height of its first stroke.
+    private static RenderLightning Strike(VolumeCamera camera) =>
+        new([new(300 * camera.Forward + 400 * camera.Up, 300 * camera.Forward - 20 * camera.Up, 0, 640)]) { Up = camera.Up };
+
     // One effect at a time over the same air. An empty fog requests the route without a medium of its own.
     private static OpticalEffect[] OpticalEffects(RenderSky natural, bool night)
     {
@@ -367,6 +375,7 @@ public sealed partial class PresentationSmokeTests
             new("layers-smoke", layers, Smoke: new(12, 13)),
             new("layers-smoke-burst", layers, Smoke: new(30, 8)),
             new("layers-smoke-many", layers, Smoke: new(12, 3), Smokes: RenderSmokes.Maximum),
+            new("layers-lightning", layers, Lightning: true),
             new("layers-temporal", temporal, KeepsHistory: true),
             new("layers-temporal-stars", stars, KeepsHistory: true),
             new("deck", layers with { CloudLayers = GlobeDeck }),

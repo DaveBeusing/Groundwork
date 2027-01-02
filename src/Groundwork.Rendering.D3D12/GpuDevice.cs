@@ -398,7 +398,8 @@ internal sealed unsafe partial class GpuDevice : IDisposable
             UserInterface: PrepareInterface(),
             Plumes: PreparePlumes(frame),
             Particles: PrepareParticles(frame),
-            Smoke: PrepareSmoke(frame, sceneTarget));
+            Smoke: PrepareSmoke(frame, sceneTarget),
+            Lightning: PrepareLightning(frame));
         // An interface covers the scene, so its buffer is no source for the next frame.
         var reusableColor = _recordingOptical || UsesSceneColor || shape.UserInterface ? null : ReusableAtlasColor(target, frame, shape, damageReadbackForTests);
         // A rebuilt cascade must run even when a physical back buffer still
@@ -881,6 +882,7 @@ internal sealed unsafe partial class GpuDevice : IDisposable
         ReleaseOpticalResources();
         ReleaseVolumeOpticalResources();
         ReleaseSmoke();
+        ReleaseLightning();
         ReleaseRain();
         ReleasePlumes();
         ReleaseParticles();
