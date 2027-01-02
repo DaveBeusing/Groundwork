@@ -24,6 +24,7 @@ internal sealed unsafe partial class GpuDevice
     private ID3D12PipelineState* _mirrorWaterPipeline;
     private ID3D12PipelineState* _mirrorWaterOpticalPipeline;
     private ID3D12RootSignature* _groundMirrorRoot;
+    private ID3D12RootSignature* _mirrorMarkRoot;
     private ID3D12PipelineState* _mirrorMarkPipeline;
     private ID3D12PipelineState* _groundMirrorPipeline;
     private ID3D12PipelineState* _groundMirrorOpticalPipeline;
@@ -37,9 +38,8 @@ internal sealed unsafe partial class GpuDevice
     private bool _recordingGroundMirror;
     internal Func<int>? MirrorFailureForTests { get; set; }
 
-    // Layout of the constants in SceneReflection.hlsl. Without fog in the image its strength is zero.
-    private readonly record struct MirrorConstants(int Width, int Height, float DepthOffset, float DepthScale, Vector3 Sky, float FogOpacity,
-        float FogStart, float FogScale);
+    // Layout of the constants in SceneReflection.hlsl.
+    private readonly record struct MirrorConstants(int Width, int Height);
 
     // Layout of the constants in GroundReflection.hlsl.
     private readonly record struct GroundMirrorConstants(float EdgeX, float EdgeY, float DepthOffset, float DepthScale, Vector3 Up, float Near,
@@ -106,7 +106,7 @@ internal sealed unsafe partial class GpuDevice
             _mirrorColorPipeline = (ID3D12PipelineState*)objects[2];
             return;
         }
-        _mirrorRoot = CreateMirrorRoot();
+        _mirrorRoot = CreateMirrorRoot(MirrorLevels);
         _mirrorDepthPipeline = CreateCloudNoisePipeline("MirrorDepth.cs.dxil", _mirrorRoot);
         _mirrorColorPipeline = CreateCloudNoisePipeline("MirrorColor.cs.dxil", _mirrorRoot);
         _session?.RetainAtlasPipelines(_device, D3D12DeviceSession.AtlasPipelineSet.Mirror,
@@ -171,7 +171,7 @@ internal sealed unsafe partial class GpuDevice
     }
 
     /// <param name="optical">The world lies in the optical target instead of the scene color target.</param>
-    private void WriteMirror(ID3D12GraphicsCommandList* commands, GpuTarget target, in RenderScene scene, bool optical)
+    private void WriteMirror(ID3D12GraphicsCommandList* commands, GpuTarget target, bool optical)
     {
         const D3D12_RESOURCE_STATES read = D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE,
             write = D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_UNORDERED_ACCESS;
@@ -189,11 +189,7 @@ internal sealed unsafe partial class GpuDevice
         var heap = _mirrorHeap;
         commands->SetDescriptorHeaps(1, &heap);
         commands->SetComputeRootSignature(_mirrorRoot);
-        var view = SceneReflection.Prepare(scene.VerticalFieldOfView, target.Width, target.Height, scene.NearPlane, scene.FarPlane);
-        // The optical target gets its fog later.
-        var (fogOpacity, fogStart, fogScale) = MirrorFog(optical ? null : scene.Fog);
-        var constants = new MirrorConstants(target.Width, target.Height, view.DepthOffset, view.DepthScale,
-            _recordingGroundMirror ? scene.Rain!.Value.Light : default, fogOpacity, fogStart, fogScale);
+        var constants = new MirrorConstants(target.Width, target.Height);
         commands->SetComputeRoot32BitConstants(0, (uint)(sizeof(MirrorConstants) / sizeof(uint)), &constants, 0);
         commands->SetComputeRootDescriptorTable(1, MirrorView(optical ? MirrorOpticalViews : MirrorSceneViews));
         var (width, height) = SceneReflectionImage.Extent(target.Width, target.Height, 0);
@@ -209,7 +205,9 @@ internal sealed unsafe partial class GpuDevice
         {
             ObserveUse(_mirrorMarks);
             RecordTransition(commands, _mirrorMarks, MirrorIdle, write);
+            commands->SetComputeRootSignature(_mirrorMarkRoot);
             commands->SetPipelineState(_mirrorMarkPipeline);
+            commands->SetComputeRootDescriptorTable(1, MirrorView(optical ? MirrorOpticalViews : MirrorSceneViews));
             commands->SetComputeRootDescriptorTable(2, MirrorView(MirrorMarkWrite));
             commands->Dispatch((uint)(target.Width + 7) / 8, (uint)(target.Height + 7) / 8, 1);
             RecordTransition(commands, _mirrorMarks, write, MirrorIdle);
@@ -220,7 +218,7 @@ internal sealed unsafe partial class GpuDevice
         RecordTransition(commands, color, read, D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_RENDER_TARGET);
     }
 
-    /// <summary>Puts the reflected scene on the wet ground, in the place of the sky that is there.</summary>
+    /// <summary>Adds what wet ground reflects.</summary>
     /// <param name="optical">The world lies in the optical target, which gets its fog later.</param>
     /// <param name="keepsWorld">The scene color target holds the same world with its fog.</param>
     private void DrawGroundMirror(ID3D12GraphicsCommandList* commands, GpuTarget target, D3D12_CPU_DESCRIPTOR_HANDLE rtv, in RenderScene scene,
@@ -279,19 +277,21 @@ internal sealed unsafe partial class GpuDevice
 
     private void PrepareGroundMirrorPipelines()
     {
-        Span<nint> objects = stackalloc nint[3];
+        Span<nint> objects = stackalloc nint[4];
         if (_session?.TryAcquireAtlasPipelines(_device, D3D12DeviceSession.AtlasPipelineSet.GroundMirror, objects) == true)
         {
             _groundMirrorRoot = (ID3D12RootSignature*)objects[0];
-            _mirrorMarkPipeline = (ID3D12PipelineState*)objects[1];
-            _groundMirrorPipeline = (ID3D12PipelineState*)objects[2];
+            _mirrorMarkRoot = (ID3D12RootSignature*)objects[1];
+            _mirrorMarkPipeline = (ID3D12PipelineState*)objects[2];
+            _groundMirrorPipeline = (ID3D12PipelineState*)objects[3];
             return;
         }
         _groundMirrorRoot = CreateGroundMirrorRoot();
-        _mirrorMarkPipeline = CreateCloudNoisePipeline("MirrorMark.cs.dxil", _mirrorRoot);
+        _mirrorMarkRoot = CreateMirrorRoot(writes: 1);
+        _mirrorMarkPipeline = CreateCloudNoisePipeline("MirrorMark.cs.dxil", _mirrorMarkRoot);
         _groundMirrorPipeline = CreateGroundMirrorPipeline(SceneColorFormat);
         _session?.RetainAtlasPipelines(_device, D3D12DeviceSession.AtlasPipelineSet.GroundMirror,
-            [(nint)_groundMirrorRoot, (nint)_mirrorMarkPipeline, (nint)_groundMirrorPipeline]);
+            [(nint)_groundMirrorRoot, (nint)_mirrorMarkRoot, (nint)_mirrorMarkPipeline, (nint)_groundMirrorPipeline]);
     }
 
     private ID3D12PipelineState* CreateGroundMirrorPipeline(DXGI_FORMAT format)
@@ -316,7 +316,7 @@ internal sealed unsafe partial class GpuDevice
                 SampleDesc = new DXGI_SAMPLE_DESC { Count = 1 },
             };
             description.RTVFormats[0] = format;
-            // The difference to the sky can be negative. The alpha of an opaque pixel replaces the mark.
+            // The alpha of an opaque pixel replaces the mark.
             description.BlendState.RenderTarget[0] = new D3D12_RENDER_TARGET_BLEND_DESC
             {
                 BlendEnable = true,
@@ -365,11 +365,12 @@ internal sealed unsafe partial class GpuDevice
         });
     }
 
-    private ID3D12RootSignature* CreateMirrorRoot()
+    // Without resource binding tier 3 every place of a table for writes needs a view, also one that no shader uses.
+    private ID3D12RootSignature* CreateMirrorRoot(uint writes)
     {
         var ranges = stackalloc D3D12_DESCRIPTOR_RANGE[2];
         ranges[0] = new() { RangeType = D3D12_DESCRIPTOR_RANGE_TYPE.D3D12_DESCRIPTOR_RANGE_TYPE_SRV, NumDescriptors = 2 };
-        ranges[1] = new() { RangeType = D3D12_DESCRIPTOR_RANGE_TYPE.D3D12_DESCRIPTOR_RANGE_TYPE_UAV, NumDescriptors = MirrorLevels };
+        ranges[1] = new() { RangeType = D3D12_DESCRIPTOR_RANGE_TYPE.D3D12_DESCRIPTOR_RANGE_TYPE_UAV, NumDescriptors = writes };
         var parameters = stackalloc D3D12_ROOT_PARAMETER[3];
         parameters[0] = new()
         {
@@ -401,6 +402,7 @@ internal sealed unsafe partial class GpuDevice
         Release(_groundMirrorOpticalPipeline);
         Release(_groundMirrorPipeline);
         Release(_mirrorMarkPipeline);
+        Release(_mirrorMarkRoot);
         Release(_groundMirrorRoot);
         Release(_mirrorWaterOpticalPipeline);
         Release(_mirrorWaterPipeline);
@@ -410,7 +412,7 @@ internal sealed unsafe partial class GpuDevice
         _mirrorHeap = null;
         _mirrorWaterOpticalPipeline = _mirrorWaterPipeline = _mirrorColorPipeline = _mirrorDepthPipeline = null;
         _groundMirrorOpticalPipeline = _groundMirrorPipeline = _mirrorMarkPipeline = null;
-        _groundMirrorRoot = _mirrorRoot = null;
+        _groundMirrorRoot = _mirrorMarkRoot = _mirrorRoot = null;
         _mirrorOptical = null;
     }
 }

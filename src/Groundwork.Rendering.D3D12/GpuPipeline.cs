@@ -1092,7 +1092,7 @@ internal sealed unsafe partial class GpuDevice
                 // A part of the time of water, also where only wet ground reflects.
                 if (shadowTiming is { MeasuresSky: true })
                     timingLayout.WaterStart = shadowTiming.Stamp(commands, ref timingLayout);
-                WriteMirror(commands, target, frame.Scene!.Value, optical: _recordingVolumeForeground);
+                WriteMirror(commands, target, optical: _recordingVolumeForeground);
             }
             else if (pass == GpuPassPlan.GroundMirror)
             {

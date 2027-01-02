@@ -70,10 +70,17 @@ float3 WetGroundLight(float3 color, float3 local, float3 offset, float footprint
     float mirror = cover * (0.02 + (0.98 - rough) * square * square * turn);
     // A direction that points into the ground sees the ground.
     float sky = saturate(1 + 4 * dot(reflect(-view, normal), up));
-    color = color * (1 - 0.4 * puddle) * (1 - mirror) + WetGroundSky.rgb * (mirror * sky);
-    // For GroundReflection.hlsl: the share of the sky after the point, and before it how much of a puddle this is.
+    float share = mirror * sky;
+    // GroundReflection.hlsl adds the reflection, so nothing in between shades it like light of the ground. The mark holds its share
+    // after the point, and before it how much of a puddle this is. Here stays what a half float cannot hold.
     if (WetGroundEye.w >= 2)
-        mark = -(1 + round(3 * puddle) + min(mirror * sky, 0.999));
+    {
+        float level = round(3 * puddle), steps = level == 0 ? 1024 : 256;
+        float held = min(floor(share * steps), steps - 1) / steps;
+        mark = -(1 + level + held);
+        share -= held;
+    }
+    color = color * (1 - 0.4 * puddle) * (1 - mirror) + WetGroundSky.rgb * share;
     float lit = saturate(dot(normal, toLight));
     [branch] if (lit > 0 && facing > 0 && any(direct > 0))
     {

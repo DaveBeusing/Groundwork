@@ -3,13 +3,6 @@
 cbuffer MirrorFrame : register(b0)
 {
     int2 Size;
-    float DepthOffset;
-    float DepthScale;
-    // The sky that wet ground already reflects, and the fog in front of it.
-    float3 Sky;
-    float FogOpacity;
-    float FogStart;
-    float FogScale;
 };
 Texture2D<float> SceneDepth : register(t0);
 Texture2D<float4> SceneColor : register(t1);
@@ -67,13 +60,9 @@ void MirrorColorCS(uint2 id : SV_DispatchThreadID, uint2 local : SV_GroupThreadI
     for (int part = 0; part < 4; part++)
     {
         int3 pixel = int3(Inside(2 * int2(id) + int2(part & 1, part >> 1)), 0);
-        float4 scene = SceneColor.Load(pixel);
+        // Wet ground has no reflection of its own yet, which something else may hide there.
+        float3 color = SceneColor.Load(pixel).rgb;
         float depth = SceneDepth.Load(pixel);
-        float3 color = scene.rgb;
-        // Wet ground appears without its own reflection of the sky, which something else may hide there.
-        [branch]
-        if (scene.a <= -1)
-            color = max(color - frac(-scene.a) * Sky * (1 - FogOpacity * saturate((DepthOffset / (DepthScale - depth) - FogStart) * FogScale)), 0);
         // The sky comes later. A color without a number would spread over all levels.
         if (depth < 1 && all(isfinite(color)))
             value += float4(color, 1);

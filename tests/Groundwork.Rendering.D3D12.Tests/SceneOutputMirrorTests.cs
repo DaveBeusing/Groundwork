@@ -272,6 +272,22 @@ public sealed partial class PresentationSmokeTests
         // Rounding may take a ray past the edge of a thing that the reference meets.
         Assert.IsLessThanOrEqualTo(floor / 200, apart);
 
+        // Shade in corners darkens the light of the ground itself. The reflection comes on top of it.
+        scene = scene with { AmbientOcclusion = new(1.5f, 1) };
+        var shaded = Render(rain with { Light = Vector3.Zero });
+        var lit = Render(rain with { GroundReflections = true });
+        var darkened = 0;
+        for (var index = 0; index < depth.Length; index++)
+        {
+            if (share[index] <= .05f) continue;
+            var (x, y) = (index % width, index / width);
+            var own = shaded.ColorAt(x, y);
+            var all = lit.ColorAt(x, y);
+            if (mirrored.ColorAt(x, y)[0] - all[0] > 3) darkened++;
+            for (var channel = 0; channel < 3; channel++) Assert.IsGreaterThanOrEqualTo(own[channel] - 1, all[channel]);
+        }
+        Assert.IsGreaterThan(100, darkened);
+
         CloseFilteringDevice(gpu);
         Assert.IsTrue(diagnostics.TryRead(out var released));
         Assert.AreEqual(0, released.GetBalance(D3D12ResourceOwner.SceneColor).Live);

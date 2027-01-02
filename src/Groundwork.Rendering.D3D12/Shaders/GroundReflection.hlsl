@@ -1,4 +1,4 @@
-// What wet ground reflects, in place of the one color of the sky that its own shader knows. SceneReflectionImage is the CPU
+// What wet ground reflects: the scene, and the one color of the sky where the scene ends. SceneReflectionImage is the CPU
 // reference and explains the steps.
 #include "SceneReflection.hlsli"
 
@@ -56,7 +56,7 @@ float FogAt(float viewDepth)
     return FogOpacity * saturate((viewDepth - FogStart) * FogScale);
 }
 
-// The blend adds the color and replaces the mark.
+// The blend adds the color and replaces the mark. The ground holds no part of this light yet.
 float4 GroundReflectionPS(GroundVertex input) : SV_Target
 {
     int2 pixel = int2(input.Position.xy);
@@ -64,12 +64,14 @@ float4 GroundReflectionPS(GroundVertex input) : SV_Target
     if (!(mark <= -1))
         discard;
     float share = frac(-mark);
+    float middle = InverseDepth(pixel);
+    float near = FogAt(1 / middle);
+    float4 sky = float4(Sky * (share * (TargetFog != 0 ? 1 - near : 1)), 1);
     // Almost all light of such ground is its own.
     [branch]
     if (share <= FaintShare)
-        return float4(0, 0, 0, 1);
+        return sky;
     float puddle = (floor(-mark) - 1) / 3;
-    float middle = InverseDepth(pixel);
     MirrorView view;
     view.Edge = Edge;
     view.DepthOffset = DepthOffset;
@@ -88,13 +90,13 @@ float4 GroundReflectionPS(GroundVertex input) : SV_Target
     MirrorHit hit = TraceMirror(view, SceneDepth, MirrorDepth, place, origin, reflected, normal, Up);
     [branch]
     if (hit.Weight == 0)
-        return float4(0, 0, 0, 1);
+        return sky;
     float rough = lerp(SoilRoughness, PuddleRoughness, puddle);
     float4 color = ReadMirror(view, MirrorColor, MirrorFilter, hit, origin, normal, max(-dot(direction, normal), 0), rough * rough * rough * rough);
-    float near = FogAt(1 / middle), whole = FogAt(hit.ViewDepth);
+    float whole = FogAt(hit.ViewDepth);
     // The reflected scene has the fog of its whole way. A later pass knows the way to the ground alone.
     if (SceneFog == 0)
         color.rgb = lerp(color.rgb, Fog * color.a, TargetFog != 0 ? whole : max(whole - near, 0) / max(1 - near, 0.001));
     float3 replaced = TargetFog != 0 ? lerp(Sky, Fog, near) : Sky;
-    return float4((color.rgb - color.a * replaced) * (share * smoothstep(FaintShare, ClearShare, share)), 1);
+    return sky + float4((color.rgb - color.a * replaced) * (share * smoothstep(FaintShare, ClearShare, share)), 0);
 }

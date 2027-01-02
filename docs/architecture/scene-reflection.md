@@ -54,13 +54,13 @@ There is no noise and no state between frames.
 - **Marks:** only the shader of the terrain knows how wet a pixel is, whether a puddle stands there and how much sky it reflects. With
   reflections it writes this into the alpha of the scene color, below zero, where no other pass writes. `Mirror` copies it to a
   texture of its own, and `GroundMirror` puts the alpha of an opaque pixel back.
-- **Exchange:** the ground already holds its share of `RenderRain.Light`. The pass adds the reflected scene and takes the same share of
-  that light away, so the rest of the image stays exactly as it is. Ground with a share below 2 % follows no ray, and up to 5 % the
-  effect grows.
+- **Addition:** with the mark, the terrain leaves out its share of `RenderRain.Light`, and `GroundMirror` adds what this share really
+  shows: the scene, or the sky where the scene ends. So [shade in corners](ambient-occlusion.md) and near light in between change the
+  ground alone. Ground with a share below 2 % follows no ray, and up to 5 % the scene fades in.
 - **Normal:** puddles are level. Other ground takes the slope of 1 / view depth over the image, which gives the normal of a plane exactly.
 - **Blur:** roughness 0.45 for earth and 0.08 for puddles, as in the glint of the sun.
-- **Second reflection:** wet ground enters the color levels without its own share of the sky. Otherwise puddles on a slope would show the
-  bright ground behind them.
+- **Second reflection:** the color levels hold wet ground before this addition. Otherwise puddles on a slope would show the bright
+  ground behind them.
 - **Kept world:** where the composite of clouds keeps a replayed world, that image gets the reflection too, with its fog.
 - A second scene in the frame, a camera under water or missing `Sunlight` turns it off.
 
