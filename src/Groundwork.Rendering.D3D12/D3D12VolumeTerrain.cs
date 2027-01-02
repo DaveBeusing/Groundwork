@@ -49,6 +49,20 @@ public readonly record struct VolumeCamera(VolumeViewIdentity View, PlanetVector
     /// the vertex color scales them too. Strong colors show as mineral in gray rock.</summary>
     public bool TerrainRock { get; init; }
 
+    /// <summary>Shows <see cref="D3D12DiagnosticsOptions.GroundTextures"/> instead of the grain. Needs <see cref="TerrainGrain"/>,
+    /// and a device with these textures. The opacity of the vertex color then names the kinds of ground.
+    /// See <see cref="Textures.GroundTextureSet.Blend"/>.</summary>
+    public bool GroundTextures { get; init; }
+
+    /// <summary>Radius of the planet at the foot of its mountains in metres, from 1 to <see cref="MaximumCliffRadiusMeters"/>.
+    /// Adds ribs, ledges and broken faces of 3 to 50 m to steep ground, so that distant walls look like rock. Zero adds none.
+    /// Needs <see cref="TerrainGrain"/>. The opacity of the vertex color scales them too. With <see cref="GroundTextures"/> the share
+    /// of the third kind scales them. A light at the eye shows none.</summary>
+    public float TerrainCliffRadiusMeters { get; init; }
+
+    /// <summary>A larger planet leaves too few digits for places on its walls.</summary>
+    public const float MaximumCliffRadiusMeters = 65_536;
+
     /// <summary>Optional rain around the camera. Only the scene color output draws it.</summary>
     public RenderRain? Rain { get; init; }
 
@@ -66,7 +80,8 @@ public readonly record struct VolumeCamera(VolumeViewIdentity View, PlanetVector
 }
 
 /// <summary>Returns packed RGBA8 (red in the low byte), or null to reject the candidate. Terrain is always opaque.
-/// The top byte is the strength of <see cref="VolumeCamera.TerrainGrain"/> at this vertex. Use 255 without a reason for less.</summary>
+/// The top byte is the strength of <see cref="VolumeCamera.TerrainGrain"/> at this vertex. Use 255 without a reason for less.
+/// With <see cref="VolumeCamera.GroundTextures"/> it names the kinds of ground instead.</summary>
 /// <remarks>Use an immutable, thread-safe policy with deterministic, non-blocking and allocation-free evaluation.
 /// One terrain generation is evaluated on several threads at once.</remarks>
 public delegate uint? VolumeTerrainColorEvaluator(PlanetVector positionMeters, ushort material);
@@ -578,6 +593,9 @@ public sealed partial class D3D12Renderer
         frame = default;
         if (camera.View.Frame.Revision == 0)
             return false;
+        var cliffs = camera.TerrainCliffRadiusMeters;
+        if (cliffs is not (0 or (>= 1 and <= VolumeCamera.MaximumCliffRadiusMeters)))
+            return false;
         Vector3 local;
         try
         {
@@ -611,6 +629,10 @@ public sealed partial class D3D12Renderer
             TerrainGrainOffset = camera is { TerrainGrain: true, Sunlight: not null, TerrainMaterial: null }
                 ? GrainOffset(camera.View.Frame.Origin) : null,
             TerrainRock = camera.TerrainRock,
+            GroundTextures = camera.GroundTextures,
+            TerrainCliffs = cliffs > 0 && camera is { TerrainGrain: true, Sunlight: { EyeRangeMeters: 0 }, TerrainMaterial: null }
+                ? new((float)camera.View.Frame.Origin.X, (float)camera.View.Frame.Origin.Y, (float)camera.View.Frame.Origin.Z, cliffs)
+                : null,
         }) { Sky = camera.Sky };
         return frame.IsValid;
     }
