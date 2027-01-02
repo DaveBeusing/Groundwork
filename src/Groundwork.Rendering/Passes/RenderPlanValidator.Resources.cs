@@ -256,6 +256,7 @@ public static partial class RenderPlanValidator
                 TextureRead | RenderResourceUsage.ColorAttachment | RenderResourceUsage.UnorderedAccess,
             RenderResourceFormat.Rgba32Float => TextureRead | RenderResourceUsage.ColorAttachment,
             RenderResourceFormat.Rg16Float => TextureRead | RenderResourceUsage.ColorAttachment,
+            RenderResourceFormat.R32Float or RenderResourceFormat.R16Float => TextureRead | RenderResourceUsage.UnorderedAccess,
             RenderResourceFormat.Rgba8UnormSrgb => TextureRead | RenderResourceUsage.ColorAttachment,
             RenderResourceFormat.Depth32Float => TextureRead | RenderResourceUsage.DepthAttachment,
             RenderResourceFormat.Bc1Unorm or RenderResourceFormat.Bc1UnormSrgb => TextureRead,

@@ -362,7 +362,7 @@ float4 Shade(VertexOutput input, float visibility, float4 albedo)
     // the grain. Without it the ground has no puddles.
     [branch] if (wet > 0 && SunDirection.w > 0)
         color.rgb = WetGroundLight(color.rgb, input.Local, TerrainGrainOffset(),
-            sqrt(max(dot(wetAcross, wetAcross), dot(wetDown, wetDown))), structured, input.Normal, lampNormal, wet, toLight, direct * visibility);
+            sqrt(max(dot(wetAcross, wetAcross), dot(wetDown, wetDown))), structured, input.Normal, lampNormal, wet, toLight, direct * visibility, color.a);
 #endif
     if (FogColorOpacity.a > 0.0)
     {
