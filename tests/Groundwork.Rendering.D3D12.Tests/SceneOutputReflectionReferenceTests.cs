@@ -80,24 +80,24 @@ public sealed class SceneOutputReflectionReferenceTests
             if (box < 0)
             {
                 sky++;
-                if (hit.Weight > 0 && !view.NearBoundary(x, y)) invented++;
+                if (hit.Found && !view.NearBoundary(x, y)) invented++;
                 continue;
             }
             var target = origin + distance * direction;
             if (!view.Shows(target, box, out var place))
             {
                 hidden++;
-                if (hit.Weight > 0 && !view.NearBoundary(x, y)) wrong++;
+                if (hit.Found && !view.NearBoundary(x, y)) wrong++;
                 continue;
             }
             visible++;
-            if (hit.Weight == 0)
+            if (!hit.Found)
             {
                 if (!view.NearBoundary(x, y) && view.ShowsAround(place, box)) missed++;
                 continue;
             }
-            // Close to the edge of the image a reflection fades out.
-            var edge = MathF.Min(MathF.Min(hit.X, width - hit.X) / width, MathF.Min(hit.Y, height - hit.Y) / height);
+            // Close to the upper and lower edge of the image a reflection fades out.
+            var edge = MathF.Min(hit.Y, height - hit.Y) / height;
             // Just inside the margin the weight rounds to one.
             if (MathF.Abs(edge - SceneReflection.EdgeShare) > 1e-3f)
                 Assert.AreEqual(edge > SceneReflection.EdgeShare, hit.Weight == 1, $"Weight {hit.Weight} at {edge} of the image.");
@@ -138,6 +138,70 @@ public sealed class SceneOutputReflectionReferenceTests
         Assert.IsGreaterThan(0, SceneReflection.Trace(view.Constants, pyramid, x, y, depth, up, up).Weight);
         var away = view.ToCamera(Vector3.Normalize(new(0, 1, .3f)));
         Assert.AreEqual(default, SceneReflection.Trace(view.Constants, pyramid, x, y, depth, away, up));
+    }
+
+    /// <summary>While the camera turns, the reflection must change as an image with 16 samples for each pixel does. A change that
+    /// differs by more than 0.05 is a false one, which the eye sees as crawling or flashing (#582).</summary>
+    [TestMethod]
+    [DataRow(.1f)]
+    [DataRow(.4f)]
+    public void TurningCameraSeesNoCrawlingReflection(float wind)
+    {
+        const int width = 240, height = 135, samples = 4;
+        // 30 degrees a second at 60 images a second.
+        var (first, second) = (Draw(1, 0), Draw(1, 1));
+        var (fineFirst, fineSecond) = (Draw(samples, 0), Draw(samples, 1));
+        int water = 0, changed = 0, mirrored = 0;
+        for (var index = 0; index < first.Length; index++)
+        {
+            if (float.IsNaN(first[index].Value) || float.IsNaN(second[index].Value) || float.IsNaN(fineFirst[index].Value) || float.IsNaN(fineSecond[index].Value)) continue;
+            water++;
+            if (first[index].Mirrored) mirrored++;
+            if (MathF.Abs(second[index].Value - first[index].Value - (fineSecond[index].Value - fineFirst[index].Value)) > .05f) changed++;
+        }
+        Console.WriteLine($"TURNING wind={wind}: water={water}; mirrored={mirrored}; false change={100.0 * changed / water:0.00} %");
+        Assert.IsGreaterThan(10_000, water);
+        Assert.IsGreaterThan(1000, mirrored);
+        Assert.IsLessThan(water / 40, changed);
+
+        // Encoded brightness of each pixel of water, and no number where anything else is in view.
+        (float Value, bool Mirrored)[] Draw(int scale, int frame)
+        {
+            const double radius = 65536;
+            int columns = width * scale, rows = height * scale;
+            var turn = .0087f * frame;
+            var view = Matrix4x4.CreateLookTo(Vector3.Zero, new(MathF.Sin(turn), -.1f, -MathF.Cos(turn)), Vector3.UnitY);
+            var sea = WaterSurface.Prepare(new(radius, new(0, radius + 1.6, 0), 12 + frame / 60.0, wind, new(.35f, .09f, .06f), new(.01f, .05f, .07f),
+                new(.1f, .24f, .6f), new(.55f, .7f, .88f)), view, FieldOfView, columns, rows, Near, Far, null, null);
+            var depth = new float[columns * rows];
+            var color = new Vector3[columns * rows];
+            for (var index = 0; index < depth.Length; index++)
+            {
+                var ray = sea.Forward + X(index) * sea.Right + Y(index) * sea.Top;
+                // The boxes stand along z, and this view looks along -z.
+                var (box, distance) = Intersect(Vector3.Zero, ray * new Vector3(1, 1, -1));
+                depth[index] = box < 0 ? 1 : sea.DepthScale - sea.DepthOffset / distance;
+                color[index] = box < 0 ? Vector3.Zero : new Vector3(.02f + .03f * box, .05f, .03f);
+            }
+            var image = new SceneReflectionImage(SceneReflection.Prepare(FieldOfView, columns, rows, Near, Far), depth, color);
+            var result = new (float Value, bool Mirrored)[width * height];
+            Parallel.For(0, depth.Length, index =>
+            {
+                var place = index / columns / scale * width + index % columns / scale;
+                var pixel = depth[index] < 1 ? null : WaterSurface.Above(sea, X(index), Y(index), 1, image);
+                var plain = depth[index] < 1 ? null : WaterSurface.Above(sea, X(index), Y(index), 1);
+                lock (result)
+                {
+                    result[place].Value += pixel is { } seen ? Vector3.Dot(seen.Color, new(.2126f, .7152f, .0722f)) / (scale * scale) : float.NaN;
+                    result[place].Mirrored |= pixel != plain;
+                }
+            });
+            for (var index = 0; index < result.Length; index++) result[index].Value = MathF.Pow(result[index].Value, 1 / 2.2f);
+            return result;
+
+            float X(int index) => 2 * (index % columns + .5f) / columns - 1;
+            float Y(int index) => 1 - 2 * (index / columns + .5f) / rows;
+        }
     }
 
     private const int Mirror = 100;

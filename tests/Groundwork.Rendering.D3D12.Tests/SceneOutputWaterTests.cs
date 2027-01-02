@@ -349,15 +349,18 @@ public sealed partial class PresentationSmokeTests
         var bare = run.NaturalCamera(rise: -.15f);
         var clouds = LayeredForegroundSky(run.NaturalSky(rise: -.15f)) with { GroundFog = null };
         // Ground below shallow water has the fog of the surface here, and its own on the plain route. The steps are out of 255.
-        foreach (var (altitude, fog, limit) in new (double, RenderFog?, int)[]
-            { (.5, null, 2), (3, null, 2), (.5, new(new(.5f, .3f, .2f), 20, 120, .6f), 8) })
+        // Reflected ground has the fog of its whole way on both.
+        foreach (var (altitude, fog, reflections, limit) in new (double, RenderFog?, bool, int)[]
+            { (.5, null, false, 2), (3, null, false, 2), (.5, new(new(.5f, .3f, .2f), 20, 120, .6f), false, 8), (.5, null, true, 2), (.5, new(new(.5f, .3f, .2f), 20, 120, .6f), true, 8) })
         {
             var dry = await run.Draw(bare with { Fog = fog });
-            var camera = bare with { Water = NaturalWater(bare, altitude), Fog = fog };
+            var camera = bare with { Water = NaturalWater(bare, altitude) with { Reflections = reflections }, Fog = fog };
             var plain = await run.Draw(camera);
             var composed = await run.Draw(camera with { Sky = clouds });
             Assert.AreEqual(D3D12OpticalStatus.ReadyRasterForeground, composed.Snapshot.OpticalStatus);
             Assert.IsFalse(plain.Snapshot.TryGetPass(GpuPassPlan.ForegroundWaterCopy, out _));
+            Assert.AreEqual(reflections, plain.Snapshot.TryGetPass(GpuPassPlan.Mirror, out _));
+            Assert.AreEqual(reflections, composed.Snapshot.TryGetPass(GpuPassPlan.Mirror, out _));
             Assert.IsTrue(composed.Snapshot.TryGetPass(GpuPassPlan.ForegroundWaterCopy, out _));
             int far = 0, worst = 0;
             for (var y = 0; y < plain.Pixels.Height; y++)
@@ -370,7 +373,7 @@ public sealed partial class PresentationSmokeTests
                 for (var channel = 0; channel < 3; channel++)
                     worst = Math.Max(worst, Math.Abs(plain.Pixels.ColorAt(x, y)[channel] - composed.Pixels.ColorAt(x, y)[channel]));
             }
-            Console.WriteLine($"FAR WATER altitude={altitude}; fog={fog is not null}; sea={far}; worst difference={worst}");
+            Console.WriteLine($"FAR WATER altitude={altitude}; fog={fog is not null}; reflections={reflections}; sea={far}; worst difference={worst}");
             Assert.IsGreaterThan(50, far);
             Assert.IsLessThanOrEqualTo(limit, worst);
         }
