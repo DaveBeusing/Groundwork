@@ -81,8 +81,17 @@ struct VertexOutput
 #if defined(TERRAIN_APPEARANCE)
     float3 Texels : TEXCOORD2;
     nointerpolation uint MaterialKey : TEXCOORD3;
+#elif defined(TERRAIN_GROUND)
+    // Weights of the six ground kinds.
+    float3 GroundLow : TEXCOORD2;
+    float3 GroundHigh : TEXCOORD3;
 #endif
 };
+
+#if defined(TERRAIN_GROUND)
+#include "TerrainGrain.hlsli"
+#include "TerrainGround.hlsli"
+#endif
 
 #if defined(TERRAIN_APPEARANCE)
 static const uint TerrainMaterialCapacity = 32;
@@ -142,6 +151,8 @@ VertexOutput VSMain(float3 position : POSITION, float4 color : COLOR)
 #if defined(TERRAIN_APPEARANCE)
     output.Texels = 0;
     output.MaterialKey = TerrainMaterialCapacity;
+#elif defined(TERRAIN_GROUND)
+    output.GroundLow = output.GroundHigh = 0;
 #endif
     // With the right-handed perspective projection, clip W is forward depth in metres.
     output.ViewDepth = output.Position.w;
@@ -155,6 +166,12 @@ VertexOutput VSNormals(float3 position : POSITION, float4 color : COLOR, uint pa
     int y = (int)(packed << 12) >> 22;
     int z = (int)(packed << 2) >> 22;
     output.Normal = float3(x, y, z) / 511;
+#if defined(TERRAIN_GROUND)
+    // Only frames with ground textures select the routes four and five. See Shade for the other numbers in this lane.
+    float route = fmod(SunDirection.w, 8);
+    if (route == 4 || route == 5)
+        DecodeGround(color.a, output.GroundLow, output.GroundHigh);
+#endif
     return output;
 }
 
@@ -233,13 +250,14 @@ float4 Shade(VertexOutput input, float visibility, float4 albedo)
     else
     {
         // The lane holds the route from one to seven, plus 8 for rock, plus 16 for each metre of an eye light's range.
-        // Terrain takes one and two, and six for grain with cliffs. Untextured props take three and seven.
+        // Terrain takes one, two for grain and four for ground textures. With cliffs these two are six and five.
+        // Untextured props take three and seven.
         float range = floor(SunDirection.w / 16);
         float route = SunDirection.w - 16 * range;
         bool rock = route >= 8;
         route -= rock ? 8 : 0;
-        bool cliffs = route == 6;
-        route = cliffs ? 2 : route;
+        bool cliffs = route == 5 || route == 6;
+        route = cliffs ? (route == 5 ? 4 : 2) : route;
         float3 toLight = SunDirection.xyz;
         float3 direct = SunDirect.rgb;
         [branch] if (range > 0)
@@ -253,7 +271,33 @@ float4 Shade(VertexOutput input, float visibility, float4 albedo)
         float magnitude = dot(input.Normal, input.Normal);
         // Normal with the fine structure of the ground, for the reflection of wet ground.
         float3 detail = input.Normal;
-        [branch] if (route > 2)
+#if defined(TERRAIN_GROUND)
+        [branch] if (route == 4 && magnitude > 0)
+        {
+            float3 surface = input.Normal * rsqrt(magnitude);
+            float3 normal = surface;
+            float3 wall = surface;
+            [branch] if (cliffs)
+            {
+                float3 across = ddx(input.Local);
+                float3 down = ddy(input.Local);
+                float footprint = sqrt(max(dot(across, across), dot(down, down)));
+                // Only rock has cliffs. The footprint leaves out what the texture and its larger copy show, up to 8 m.
+                ApplyTerrainCliffs(float3(FogDepth.w, SunDirect.w, SunAmbient.w) + input.Local, Tint.w, max(footprint, 6),
+                    input.GroundLow.z, color.rgb, wall);
+            }
+            // The texture keeps the projection of the smooth surface, so both tilts add up.
+            ApplyGround(input.Local, TerrainGrainOffset(), input.GroundLow, input.GroundHigh, rock, color.rgb, normal);
+            normal = normalize(normal + wall - surface);
+            detail = normal;
+            color.a = 1;
+            float facing = saturate(8 * dot(surface, toLight));
+            color.rgb *= SunAmbient.rgb + direct * visibility * facing * saturate(dot(normal, toLight));
+        }
+        else
+#endif
+        // Ground without a normal keeps route four and is no prop.
+        [branch] if (route > 2 && route != 4)
         {
             // Only untextured props set this lane to three or more. Their meshes have no normals, so the drawn triangle gives one.
             // Across times down points away from the eye, so this order always faces it. Thin leaves need both sides.
