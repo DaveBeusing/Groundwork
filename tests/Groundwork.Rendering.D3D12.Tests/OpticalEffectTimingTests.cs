@@ -9,7 +9,7 @@ public sealed partial class PresentationSmokeTests
     private static readonly JsonSerializerOptions OpticalTimingJson = new() { WriteIndented = true };
 
     private sealed record OpticalEffect(string Name, RenderSky Sky, bool KeepsHistory = false, float Rain = 0, float Snow = 0, bool Water = false,
-        bool Ground = false, bool Grain = false, bool Rock = false, bool Occlusion = false, bool Shadow = false, bool Wet = false, RenderImage? Image = null);
+        bool Ground = false, bool Grain = false, bool Rock = false, bool Occlusion = false, bool Shadow = false, bool Textures = false, bool Wet = false, RenderImage? Image = null);
 
     private sealed record OpticalEffectTiming(string View, string Effect, int Width, int Height, double MedianMicroseconds,
         double P95Microseconds, double MedianAboveAirMicroseconds, double[] Microseconds, SkyGpuCloudPasses MedianCloudPasses,
@@ -43,7 +43,7 @@ public sealed partial class PresentationSmokeTests
             Assert.AreEqual("warp", report.RootElement.GetProperty("adapterKind").GetString());
             var timings = report.RootElement.GetProperty("timings").EnumerateArray().ToArray();
             // Five globe views include temporal layers; closed ice, lake, grain and cliffs add four rows.
-            Assert.HasCount(28 + 5 * 4 + 4, timings);
+            Assert.HasCount(31 + 5 * 4 + 4, timings);
             foreach (var timing in timings)
             {
                 var effect = timing.GetProperty("Effect").GetString()!;
@@ -80,7 +80,7 @@ public sealed partial class PresentationSmokeTests
         // The routes with history compile as long as all others together, so they get their own run and deadline there.
         foreach (var (night, history) in warp ? new (bool, bool?)[] { (true, false), (true, true) } : [(false, null), (true, null)])
         {
-            await using var run = await StartGroundFogRun(PlainSceneOutput, warp, measured: !warp);
+            await using var run = await StartGroundFogRun(PlainSceneOutput, warp, measured: !warp, GroundSquares(warp ? 32 : 512));
             if (!warp) await run.ResizeClient(width, height);
             if (stableClock) HoldStableClock(run.Gpu);
             var camera = run.NaturalCamera(rise: .1f);
@@ -102,7 +102,11 @@ public sealed partial class PresentationSmokeTests
             if (first.Count > 0)
             {
                 AssertGrainCoversTheImage(first["ground"], first["ground-grain"]);
+                AssertGrainCoversTheImage(first["ground"], first["ground-textures"]);
+                AssertGrainCoversTheImage(first["ground-grain"], first["ground-textures"]);
+                AssertGrainCoversTheImage(first["ground-textures"], first["ground-textures-rock"]);
                 AssertGrainCoversTheImage(first["ground-grain"], first["ground-wet"]);
+                AssertGrainCoversTheImage(first["ground-textures"], first["ground-textures-wet"]);
             }
             run.Gpu.EnableSkyTimingForTests();
             var size = (0, 0);
@@ -127,7 +131,7 @@ public sealed partial class PresentationSmokeTests
             VolumeCamera View(OpticalEffect effect) => Scene(effect) with { Image = effect.Image };
 
             VolumeCamera Scene(OpticalEffect effect) => effect.Ground
-                ? down with { TerrainGrain = effect.Grain, TerrainRock = effect.Rock, AmbientOcclusion = effect.Occlusion ? FullOcclusion : null, CloudShadows = effect.Shadow ? new(1) : null,
+                ? down with { TerrainGrain = effect.Grain, TerrainRock = effect.Rock, GroundTextures = effect.Textures, AmbientOcclusion = effect.Occlusion ? FullOcclusion : null, CloudShadows = effect.Shadow ? new(1) : null,
                     Rain = effect.Wet ? NaturalRain(down, 0) with { GroundWet = 1 } : null,
                     // Clouds are drawn only when the sun of the sky lights the scene too.
                     Sunlight = effect.Shadow ? down.Sunlight!.Value with { Direction = effect.Sky.SunDirection } : down.Sunlight,
@@ -356,9 +360,12 @@ public sealed partial class PresentationSmokeTests
             new("ground", air, Ground: true),
             new("ground-grain", air, Ground: true, Grain: true),
             new("ground-rock", air, Ground: true, Grain: true, Rock: true),
+            new("ground-textures", air, Ground: true, Grain: true, Textures: true),
+            new("ground-textures-rock", air, Ground: true, Grain: true, Rock: true, Textures: true),
             new("ground-occlusion", air, Ground: true, Occlusion: true),
             new("ground-grain-shadow", layers, Ground: true, Grain: true, Shadow: true),
             new("ground-wet", air, Ground: true, Grain: true, Wet: true),
+            new("ground-textures-wet", air, Ground: true, Grain: true, Textures: true, Wet: true),
             new("layers-aurora-fog", layers with { Aurora = natural.Aurora, GroundFog = VisibleGroundFog }),
             new("layers-temporal-aurora", WithTemporalClouds(layers with { Aurora = natural.Aurora }), KeepsHistory: true),
             new("layers-temporal-fog", WithTemporalClouds(layers with { GroundFog = VisibleGroundFog }), KeepsHistory: true),
