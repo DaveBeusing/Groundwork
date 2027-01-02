@@ -95,7 +95,9 @@ public sealed partial class PresentationSmokeTests
                 var center = Center(place);
                 var clip = Vector4.Transform(new Vector4(center, 1), view * projection);
                 var (x, y) = ((int)((clip.X / clip.W + 1) * width / 2), (int)((1 - clip.Y / clip.W) * height / 2));
-                var expected = 255 * (light.Ambient.X + light.Direct.X * light.PassPlanet(center) *
+                // At the edge of the lit side half a pixel changes the light, so the place of the pixel counts, not of the slope.
+                var drawn = new Vector3(((x + .5f) * 2 / width - 1) * clip.W / projection.M11, (1 - (y + .5f) * 2 / height) * clip.W / projection.M22, center.Z);
+                var expected = 255 * (light.Ambient.X + light.Direct.X * light.PassPlanet(drawn) *
                     Math.Max(0, Vector3.Dot(Around(place.Angle + place.Tilt), light.Direction)));
                 Assert.AreEqual(expected, image.ColorAt(x, y)[0], 3f, $"{place}, planet {light.PlanetRadiusMeters} m");
             }
