@@ -204,14 +204,14 @@ float3 SnowGroundColor(float3 color, float3 local, float3 normal) { return color
 #include "BouncedLight.hlsli"
 
 // Light of the sky above, of the ground below and through leaves. The class PropSkyLight is the CPU reference and explains
-// the steps and the packed constants.
+// the steps and the packed constants. The direct light is the result, and the even light is on its own.
 float2 SplitPropPair(float value)
 {
     float high = floor(value / 4096);
     return float2(high, value - high * 4096);
 }
 
-float3 PropSkyLight(float3 local, float3 normal, float leaf, float3 toLight, float3 direct, bool lamp)
+float3 PropSkyLight(float3 normal, float leaf, float3 toLight, float3 direct, bool lamp, out float3 ambient)
 {
     float2 flat = (SplitPropPair(FogDepth.w) - 2047) / 2047;
     float3 up = float3(flat, 1 - abs(flat.x) - abs(flat.y));
@@ -219,14 +219,13 @@ float3 PropSkyLight(float3 local, float3 normal, float leaf, float3 toLight, flo
         up.xy = (1 - abs(flat.yx)) * float2(flat.x < 0 ? -1 : 1, flat.y < 0 ? -1 : 1);
     up = normalize(up);
     float3 root = float3(SplitPropPair(SunDirect.w), SunAmbient.w) / 4095;
-    float3 ambient = lerp(8 * root * root, SunAmbient.rgb, 0.5 + 0.5 * dot(normal, up));
-    ambient = BouncedAmbient(local, normal, ambient);
+    ambient = lerp(8 * root * root, SunAmbient.rgb, 0.5 + 0.5 * dot(normal, up));
     float facing = dot(normal, toLight);
     float3 front = saturate(facing);
     // A lamp at the eye lights only the seen side, so leaves share as much of it as that side takes.
     float spread = 0.6 * (lamp ? saturate(facing) : saturate(dot(up, toLight)));
     float3 through = spread + 0.4 * front + float3(0.48, 0.52, 0.20) * ((1 - spread) * saturate(-facing));
-    return ambient + direct * lerp(front, through, leaf);
+    return direct * lerp(front, through, leaf);
 }
 
 // Three lanes hold the origin of the fine structure, which repeats after 256 m. With cliffs they hold the whole origin.
@@ -283,6 +282,10 @@ float4 Shade(VertexOutput input, float visibility, float4 albedo)
         bool cliffs = route == 5 || route == 6;
         route = cliffs ? (route == 5 ? 4 : 2) : route;
         structured = route > 1;
+        // Each route sets these, and the light of all routes is added once below. The bounced light is long code.
+        float3 even = SunAmbient.rgb;
+        float3 evenNormal = 0;
+        float3 sun = 0;
         [branch] if (range > 0)
         {
             // The other lanes then hold the place of the light instead of a direction.
@@ -313,7 +316,8 @@ float4 Shade(VertexOutput input, float visibility, float4 albedo)
             lampNormal = normal;
             color.a = 1;
             float facing = saturate(8 * dot(surface, toLight));
-            color.rgb *= BouncedAmbient(input.Local, normal, SunAmbient.rgb) + direct * visibility * facing * saturate(dot(normal, toLight));
+            evenNormal = normal;
+            sun = direct * visibility * facing * saturate(dot(normal, toLight));
         }
         else
 #endif
@@ -330,7 +334,8 @@ float4 Shade(VertexOutput input, float visibility, float4 albedo)
                 if (magnitude > 0)
                     normal = input.Normal;
 #endif
-                color.rgb *= PropSkyLight(input.Local, normal, 1 - color.a, toLight, direct * visibility, range > 0);
+                evenNormal = normal;
+                sun = PropSkyLight(normal, 1 - color.a, toLight, direct * visibility, range > 0, even);
                 color.a = 1;
             }
             else
@@ -345,7 +350,8 @@ float4 Shade(VertexOutput input, float visibility, float4 albedo)
                     color.a = 1;
                 }
 #endif
-                color.rgb *= BouncedAmbient(input.Local, normal, SunAmbient.rgb) + direct * (light * visibility);
+                evenNormal = normal;
+                sun = direct * (light * visibility);
             }
         }
         // Only sunlit terrain frames that ask for grain set this lane to two. The lanes behind it hold the offset.
@@ -367,15 +373,15 @@ float4 Shade(VertexOutput input, float visibility, float4 albedo)
             color.a = 1;
             // A tilted grain normal must not collect sunlight on a face that points away from the sun.
             float facing = saturate(8 * dot(surface, toLight));
-            color.rgb *= BouncedAmbient(input.Local, normal, SunAmbient.rgb) + direct * visibility * facing * saturate(dot(normal, toLight));
+            evenNormal = normal;
+            sun = direct * visibility * facing * saturate(dot(normal, toLight));
         }
         else if (magnitude > 0)
         {
-            float3 normal = input.Normal * rsqrt(magnitude);
-            color.rgb *= BouncedAmbient(input.Local, normal, SunAmbient.rgb) + direct * visibility * saturate(dot(normal, toLight));
+            evenNormal = input.Normal * rsqrt(magnitude);
+            sun = direct * visibility * saturate(dot(evenNormal, toLight));
         }
-        else
-            color.rgb *= SunAmbient.rgb;
+        color.rgb *= BouncedAmbient(input.Local, evenNormal, even) + sun;
         color.a = cliffs ? 1 : color.a;
     }
     [branch] if (LampsShine())
