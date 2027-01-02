@@ -120,10 +120,36 @@ public sealed class SceneOutputEnginePlumeTests
                 (sum, worst, count) = (sum + error, MathF.Max(worst, error), count + 1);
             }
             Console.WriteLine($"PLUME steps: {count} rays, mean {sum / count:F2}, worst {worst:F1} of 255");
-            Assert.AreEqual(EnginePlume.FewestSteps, EnginePlume.Steps(plume, 0, 1), "A ray straight across the jet stays cheap.");
+            Assert.IsLessThanOrEqualTo(EnginePlume.FewestSteps + 2, EnginePlume.Steps(plume, 0, 1, plume.Length / 2), "A ray straight across the jet stays cheap.");
             Assert.IsGreaterThan(300, count);
             Assert.IsLessThan(1, sum / count);
             Assert.IsLessThan(10f, worst);
+        }
+    }
+
+    // In thin air the cone is several times as wide as the gas here, and few rays at random hit it.
+    [TestMethod]
+    public void SceneOutputPlumeStepsFindTheNarrowCoreAtTheNozzle()
+    {
+        foreach (var pressure in new[] { 1f, 0.3f, 0.1f, 0.01f, 0 })
+        foreach (var brightness in new[] { 0.02f, 0.25f })
+        foreach (var thickness in new[] { 0.2f, 1, 4 })
+        foreach (var tilt in new[] { 0f, 0.5f, -0.5f })
+        {
+            var plume = EnginePlume.Prepare(new RenderPlume(new(0, 30, 0), Vector3.Normalize(new(1, tilt, 0)), 1, 1, pressure)
+                { Brightness = brightness, Thickness = thickness }, 5);
+            var worst = 0f;
+            for (var along = 0.05f; along < 4; along += 0.1f)
+            for (var across = -1.5f; across <= 1.5f; across += 0.1f)
+            {
+                var direction = Vector3.Normalize(plume.Nozzle + along * plume.Axis + across * Vector3.UnitZ);
+                var (light, passes) = EnginePlume.Integrate(plume, direction, 1e30f);
+                var (exact, exactPasses) = EnginePlume.Integrate(plume, direction, 1e30f, 500);
+                worst = MathF.Max(worst, 255 * (GpuDevice.EncodeSceneColor(light + new Vector3(0.1f * passes), 1) -
+                    GpuDevice.EncodeSceneColor(exact + new Vector3(0.1f * exactPasses), 1)).Length());
+            }
+            Console.WriteLine($"PLUME nozzle: pressure {pressure}, brightness {brightness}, thickness {thickness}, tilt {tilt}: worst {worst:F1} of 255");
+            Assert.IsLessThan(4f, worst, $"{pressure} {brightness} {thickness} {tilt}");
         }
     }
 

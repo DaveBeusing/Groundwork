@@ -153,7 +153,7 @@ internal static class EnginePlume
         var ratio = plume.HullRadius(o.Z + to * d.Z) / start;
         var even = MathF.Abs(ratio - 1) < 0.01f;
         if (steps == 0)
-            steps = Steps(plume, (to - from) * d.Z, ratio);
+            steps = Steps(plume, (to - from) * d.Z, ratio, o.Z + (from + to) / 2 * d.Z);
         var growth = MathF.Pow(ratio, 1f / steps);
         var (near, grown) = (0f, 1f);
         var (light, passes) = (Vector3.Zero, 1f);
@@ -174,14 +174,20 @@ internal static class EnginePlume
 
     /// <param name="along">Length of the ray inside the cone along the axis.</param>
     /// <param name="ratio">Radius of the cone where the ray leaves it as a part of that where it enters.</param>
-    internal static int Steps(in PlumeConstants plume, float along, float ratio) => Math.Min(MostSteps, (int)(FewestSteps +
-        StepsPerKnot * MathF.Abs(along) / plume.KnotSpacing + StepsPerDoubling * MathF.Abs(MathF.Log2(ratio))));
+    /// <param name="middle">Place along the axis of the middle of the ray inside the cone. In thin air the cone is much wider than
+    /// the gas behind the nozzle, and the steps have to find the narrow core there.</param>
+    internal static int Steps(in PlumeConstants plume, float along, float ratio, float middle) => (int)MathF.Min(MostSteps, (FewestSteps +
+        StepsPerKnot * MathF.Abs(along) / plume.KnotSpacing + StepsPerDoubling * MathF.Abs(MathF.Log2(ratio))) *
+        plume.HullRadius(middle) / GasRadius(plume, middle));
+
+    private static float GasRadius(in PlumeConstants plume, float along) =>
+        1 + plume.Bulge * (1 - MathF.Exp(-along / plume.BulgeLength)) + plume.Spread * along;
 
     /// <summary>Density of the gas as a part of that at the nozzle exit, and its temperature.</summary>
     internal static (float Density, float Kelvin) Sample(in PlumeConstants plume, Vector3 place)
     {
         var along = Math.Clamp(place.Z, 0, plume.Length);
-        var radius = 1 + plume.Bulge * (1 - MathF.Exp(-along / plume.BulgeLength)) + plume.Spread * along;
+        var radius = GasRadius(plume, along);
         var (x, y) = (place.X / radius, place.Y / radius);
         var turbulence = 0.5f + 0.5f * MathF.Sin(3 * x + 2 * MathF.Sin(0.9f * along - plume.Phase.X)) *
             MathF.Sin(3 * y + 2 * MathF.Sin(0.63f * along - plume.Phase.Y));

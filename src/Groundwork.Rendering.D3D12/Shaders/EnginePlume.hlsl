@@ -104,11 +104,16 @@ float3 Local(Plume plume, float3 direction)
     return float3(dot(direction, plume.Side), dot(direction, plume.Rise), dot(direction, plume.Axis));
 }
 
+float GasRadius(Plume plume, float along)
+{
+    return 1 + plume.Bulge * (1 - exp(-along / plume.BulgeLength)) + plume.Spread * along;
+}
+
 // Density and temperature.
 float2 Sample(Plume plume, float3 place)
 {
     float along = clamp(place.z, 0, plume.Length);
-    float radius = 1 + plume.Bulge * (1 - exp(-along / plume.BulgeLength)) + plume.Spread * along;
+    float radius = GasRadius(plume, along);
     float2 across = place.xy / radius;
     float turbulence = 0.5 + 0.5 * sin(3 * across.x + 2 * sin(0.9 * along - plume.Phase.x)) *
         sin(3 * across.y + 2 * sin(0.63 * along - plume.Phase.y));
@@ -180,7 +185,10 @@ float4 PlumePS(PlumeVertex input) : SV_Target
     float start = plume.HullStart + plume.Spread * (o.z + from * ray.z);
     float ratio = (plume.HullStart + plume.Spread * (o.z + to * ray.z)) / start;
     bool even = abs(ratio - 1) < 0.01;
-    int steps = min(MostSteps, (int)(FewestSteps + StepsPerKnot * abs((to - from) * ray.z) / plume.KnotSpacing + StepsPerDoubling * abs(log2(ratio))));
+    // In thin air the cone is much wider than the gas behind the nozzle, and the steps have to find the narrow core there.
+    float center = o.z + (from + to) / 2 * ray.z;
+    int steps = (int)min(MostSteps, (FewestSteps + StepsPerKnot * abs((to - from) * ray.z) / plume.KnotSpacing + StepsPerDoubling * abs(log2(ratio))) *
+        (plume.HullStart + plume.Spread * center) / GasRadius(plume, center));
     float growth = pow(ratio, 1.0 / steps);
     float near = 0;
     float grown = 1;
