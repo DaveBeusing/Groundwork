@@ -1,5 +1,6 @@
 // A sea around a planet, computed for each pixel. WaterSurface is the CPU reference and explains the steps.
 #include "CloudShadow.hlsli"
+#include "SceneReflection.hlsli"
 
 static const uint WaveCount = 24;
 // The long waves have a height that a viewer can see. The others only change the slope.
@@ -85,12 +86,18 @@ cbuffer WaterDraw : register(b1)
 {
     // Zero where a later pass adds the fog in front of the water.
     float FogAmount;
+    // The image that the water reflects.
+    float NearPlane;
+    int2 ImageSize;
 };
 Texture2D<float> SceneDepth : register(t0);
 // The copy reads two other textures at the same place.
 Texture2D<float4> OpticalColor : register(t0);
 Texture2D<float> OpticalDepth : register(t1);
 static const float WaterMark = 2;
+Texture2D<float> MirrorDepth : register(t2);
+Texture2D<float4> MirrorColor : register(t3);
+SamplerState MirrorFilter : register(s1);
 
 // Share of the direct sunlight that passes the clouds above this pixel.
 static float Open = 1;
@@ -123,6 +130,8 @@ static const float SeabedFocus = 3;
 static const float LensPush = 1;
 static const float LensBlur = 0.25;
 static const float LastDepth = 0.99999994;
+// The smallest spread of the glint, which is that of a calm sea.
+static const float SmoothVariance = 0.0006;
 static const float Pi = 3.14159265;
 static const float FieldShare = 0.45;
 static const float FloeEdge = 0.012;
@@ -705,8 +714,40 @@ float Wet(float3 direction, float behind)
     return (1 - Smooth(0.3 * reach, reach, height)) * (1 - Smooth(60, 160, behind));
 }
 
-// The simple sea is a shader of its own, so it does not pay for anything that it leaves out.
-WaterPixel Above(WaterVertex input, bool simple)
+// The scene that a pixel of water reflects, with its share in the alpha. The rest is the computed sky.
+float4 Mirrored(WaterVertex input, float3 direction, float distance, float viewDepth, float3 normal, float3 reflected, float variance)
+{
+    [branch]
+    if (variance >= MirrorFadeEnd)
+        return 0;
+    float2 rim = float2(length(Right), length(Top));
+    float3x3 camera = float3x3(Right / rim.x, Top / rim.y, Forward);
+    // A wave can turn the ray down to the next wave, which throws it up again.
+    float rise = dot(reflected, normal);
+    reflected += (max(abs(rise), 0.0001) - rise) * normal;
+    float3 origin = mul(camera, direction * distance), up = mul(camera, normal);
+    MirrorView view;
+    view.Edge = rim;
+    view.DepthOffset = DepthOffset;
+    view.DepthScale = DepthScale;
+    view.Near = NearPlane;
+    view.Size = ImageSize;
+    MirrorHit hit = TraceMirror(view, SceneDepth, MirrorDepth, float2(0.5 + 0.5 * input.Screen.x, 0.5 - 0.5 * input.Screen.y) * ImageSize, origin,
+        normalize(mul(camera, reflected)), up);
+    [branch]
+    if (hit.Weight == 0)
+        return 0;
+    float4 color = ReadMirror(view, MirrorColor, MirrorFilter, hit, origin, up, max(-dot(direction, normal), 0), max(variance - SmoothVariance, 0)) *
+        (1 - Smooth(MirrorFadeStart, MirrorFadeEnd, variance));
+    // Where a later pass adds the fog, it knows the way to the water alone. This is the rest of the way.
+    float near = FogOpacity * saturate((viewDepth - FogStart) * FogScale);
+    float whole = FogOpacity * saturate((hit.ViewDepth - FogStart) * FogScale);
+    color.rgb = lerp(color.rgb, Fog * color.a, (1 - FogAmount) * max(whole - near, 0) / max(1 - near, 0.001));
+    return color;
+}
+
+// The simple sea is a shader of its own, so it does not pay for anything that it leaves out. So is the sea that reflects the scene.
+WaterPixel Above(WaterVertex input, bool simple, bool mirrors = false)
 {
     float3 ray = Forward + input.Screen.x * Right + input.Screen.y * Top;
     float rayLength = length(ray);
@@ -743,6 +784,7 @@ WaterPixel Above(WaterVertex input, bool simple)
     float cover = Ice(direction, distance, normal, facing, white) * shore;
     float3 color = white;
     float3 keep = 0;
+    float4 seen = 0;
     // Closed ice hides the water, its waves and the ground below.
     [branch]
     if (cover < 1)
@@ -776,15 +818,21 @@ WaterPixel Above(WaterVertex input, bool simple)
         // Deep water sends back light of the sun and of the sky.
         float3 sunny = SunLight * max(dot(Sun, normal), 0);
         deep *= 1 - (1 - Open) * sunny / max(sunny + IceLight, 0.000001);
+        if (mirrors)
+            seen = Mirrored(input, direction, distance, viewDepth, normal, reflected, variance) * (fresnel * (1 - cover));
         color = deep * (1 - through) * (1 - fresnel) + sky * fresnel + Glint(direction, normal, surface, variance) * shore;
         if (!simple)
         {
             float foam = Foam(direction, distance, facing, height, before, bottom) * shore;
             color = lerp(color, FoamAlbedo * (IceLight + SunLight * (Open * max(dot(Sun, surface), 0))), foam);
             keep *= 1 - foam;
+            seen *= 1 - foam;
         }
         color = lerp(color, white, cover);
         keep *= 1 - cover;
+        // The reflected scene takes the place of the sky.
+        if (mirrors)
+            color -= sky * seen.a;
     }
 
     // The scene behind already carries the fog of its own distance, which is close to this one where it shows.
@@ -792,6 +840,9 @@ WaterPixel Above(WaterVertex input, bool simple)
     WaterPixel pixel;
     // Only the optical target takes the alpha.
     pixel.Color = float4(color * (1 - fog) + Fog * fog * (1 - keep), WaterMark);
+    // So does the reflected scene, whose way is about as long as the one over the water.
+    if (mirrors)
+        pixel.Color.rgb += seen.rgb - Fog * (fog * seen.a);
     pixel.Keep = float4(keep, 1);
     return pixel;
 }
@@ -799,6 +850,11 @@ WaterPixel Above(WaterVertex input, bool simple)
 WaterPixel WaterPS(WaterVertex input)
 {
     return Above(input, false);
+}
+
+WaterPixel WaterMirrorPS(WaterVertex input)
+{
+    return Above(input, false, true);
 }
 
 WaterPixel WaterSimplePS(WaterVertex input)

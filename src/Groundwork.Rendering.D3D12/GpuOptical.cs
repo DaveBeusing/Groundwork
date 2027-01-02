@@ -274,7 +274,7 @@ internal sealed unsafe partial class GpuDevice
         Release(_opticalRtv);
         _opticalColor = null;
         // A new target can get the same address.
-        _nearLightOptical = null;
+        _nearLightOptical = _mirrorOptical = null;
         _opticalRtv = null;
         _opticalWidth = _opticalHeight = 0;
     }

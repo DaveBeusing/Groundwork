@@ -128,7 +128,7 @@ public sealed class VolumeOpticalRasterObservationTests
         const int foregroundReplayPassSlots = 3;
         const int sceneOutputPassSlots = 1;
         const int rainPassSlots = 1;
-        const int waterPassSlots = 5;
+        const int waterPassSlots = 6;
         const int imagePassSlots = 2;
         const int occlusionPassSlots = 3;
         const int temporalPassSlots = 2;
@@ -141,7 +141,7 @@ public sealed class VolumeOpticalRasterObservationTests
         var passObservationBytes = Unsafe.SizeOf<D3D12PassObservation>();
         Assert.AreEqual(8, passObservationBytes);
         var actualPassSlots = Unsafe.SizeOf<D3D12ResourceSnapshot.PassObservations>() / passObservationBytes;
-        Assert.AreEqual(39, actualPassSlots);
+        Assert.AreEqual(40, actualPassSlots);
         Assert.AreEqual(D3D12ResourceSnapshot.PassObservations.Length, actualPassSlots);
         Assert.AreEqual(baselinePassSlots + foregroundReplayPassSlots + sceneOutputPassSlots + rainPassSlots + waterPassSlots + occlusionPassSlots + temporalPassSlots + interfacePassSlots + lightningPassSlots + smokePassSlots + imagePassSlots + particlePassSlots + plumePassSlots + lampPassSlots, actualPassSlots);
         var foregroundReplaySnapshotBytes = foregroundReplayPassSlots * passObservationBytes;
@@ -152,9 +152,9 @@ public sealed class VolumeOpticalRasterObservationTests
         // Rain keeps its small buffer in the balance of the scene output.
         var rainSnapshotBytes = rainPassSlots * passObservationBytes;
         Assert.AreEqual(8, rainSnapshotBytes);
-        // Water does the same, with color, depth, the copy for the foreground route, one pass for a camera below it and one for spray.
+        // Water does the same, with color, depth, the copy for the foreground route, what it reflects, one pass for a camera below it and one for spray.
         var waterSnapshotBytes = waterPassSlots * passObservationBytes;
-        Assert.AreEqual(40, waterSnapshotBytes);
+        Assert.AreEqual(48, waterSnapshotBytes);
         // Ambient occlusion has one pass for the result and one for each scene color that takes it.
         var occlusionSnapshotBytes = occlusionPassSlots * passObservationBytes;
         Assert.AreEqual(24, occlusionSnapshotBytes);

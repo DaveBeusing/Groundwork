@@ -16,7 +16,7 @@ internal readonly record struct GpuPassShape(
     bool Water = false, bool Underwater = false, bool CompositeOwnsOpaque = false,
     bool PropShadows = false, bool PropsReceiveShadows = false, bool TemporalAntialiasing = false,
     bool ImageExposure = false, bool ImageGlow = false, bool UserInterface = false,
-    bool PresentedScene = false, bool Lightning = false, bool Smoke = false, bool NearLight = false, bool Spray = false, bool Particles = false, bool Plumes = false, bool CompositeLightsGround = false, ShadowPassKind LampShadows = ShadowPassKind.Disabled);
+    bool PresentedScene = false, bool Lightning = false, bool Smoke = false, bool NearLight = false, bool Spray = false, bool Particles = false, bool Plumes = false, bool CompositeLightsGround = false, ShadowPassKind LampShadows = ShadowPassKind.Disabled, bool Mirror = false);
 
 /// <summary>Portable declarations for the existing recorder. Native bindings stay with the queue owner.</summary>
 internal static class GpuPassPlan
@@ -31,7 +31,7 @@ internal static class GpuPassPlan
     internal static readonly RenderPassId Copy = new(8);
     internal static readonly RenderPassId Present = new(9);
     internal static readonly RenderPassId Readback = new(10);
-    internal const int LastPassId = 39;
+    internal const int LastPassId = 40;
     internal static readonly RenderPassId TransparentProps = new(11);
     internal static readonly RenderPassId DepthClear = new(12);
     internal static readonly RenderPassId OpaqueWithSky = new(13);
@@ -61,6 +61,7 @@ internal static class GpuPassPlan
     internal static readonly RenderPassId Particles = new(36);
     internal static readonly RenderPassId Plumes = new(37);
     internal static readonly RenderPassId LampShadows = new(38);
+    internal static readonly RenderPassId Mirror = new(40);
     private static readonly RenderSubresourceRange Whole = new(0, 1);
     private static readonly RenderResourceId Color = new(1, 1);
     private static readonly RenderResourceId Depth = new(2, 1);
@@ -82,6 +83,8 @@ internal static class GpuPassPlan
     private static readonly RenderResourceId AdaptedExposure = new(FirstMaterialMap + GpuTerrainMaterialSet.Capacity + 8, 1);
     private static readonly RenderResourceId SpreadLight = new(FirstMaterialMap + GpuTerrainMaterialSet.Capacity + 9, 1);
     private static readonly RenderResourceId LampMaps = new(FirstMaterialMap + GpuTerrainMaterialSet.Capacity + 10, 1);
+    private static readonly RenderResourceId MirrorDepth = new(FirstMaterialMap + GpuTerrainMaterialSet.Capacity + 11, 1);
+    private static readonly RenderResourceId MirrorColor = new(FirstMaterialMap + GpuTerrainMaterialSet.Capacity + 12, 1);
 
     internal static bool TryCreate(in GpuPassShape shape, out ValidatedRenderPlan? plan)
     {
@@ -106,7 +109,7 @@ internal static class GpuPassPlan
                 shape.Sky && !shape.SkyReplacesColorClear) ||
             shape.SceneColor && (shape.Optical && !shape.VolumeOptical && !shape.ForegroundWorld || shape.PreserveColor || shape.SkyReplacesColorClear) ||
             (shape.Rain || shape.Water || shape.Underwater || shape.Lightning || shape.Smoke || shape.AmbientOcclusion || shape.TemporalAntialiasing || shape.Particles || shape.Plumes) && (!shape.SceneColor || !shape.Scene) || shape.Water && shape.Underwater ||
-            shape.NearLight && !shape.AmbientOcclusion || shape.Spray && !shape.Water ||
+            shape.NearLight && !shape.AmbientOcclusion || (shape.Spray || shape.Mirror) && !shape.Water ||
             shape.TemporalAntialiasing && shape.FollowOn ||
             (shape.ImageExposure || shape.ImageGlow) && !shape.SceneColor ||
             shape.UserInterface && shape.PreserveColor ||
@@ -181,6 +184,15 @@ internal static class GpuPassPlan
             resources.Add(Import(SpreadLight, RenderResourceFormat.Rgba16Float, new(RenderExtentClass.FixedTexture, glowWidth, glowHeight),
                 RenderResourceUsage.ColorAttachment | RenderResourceUsage.ShaderRead, RenderResourceState.ShaderRead, initialized: shape.PresentedScene,
                 mipLevels: glowLevels));
+        var mirrorLevels = new RenderSubresourceRange(0, SceneReflectionImage.ColorLevels);
+        if (shape.Mirror)
+        {
+            var (mirrorWidth, mirrorHeight) = SceneReflectionImage.Extent(shape.Width, shape.Height, 0);
+            foreach (var (id, format) in new[] { (MirrorDepth, RenderResourceFormat.R32Float), (MirrorColor, RenderResourceFormat.Rgba16Float) })
+                resources.Add(Import(id, format, new(RenderExtentClass.FixedTexture, mirrorWidth, mirrorHeight),
+                    RenderResourceUsage.UnorderedAccess | RenderResourceUsage.ShaderRead, RenderResourceState.ShaderRead, initialized: false,
+                    mipLevels: SceneReflectionImage.ColorLevels));
+        }
         // The image of a presented scene needs no depth. A readback still copies it.
         if (!shape.PresentedScene || shape.Readback)
             resources.Add(Import(Depth, RenderResourceFormat.Depth32Float, extent,
@@ -332,7 +344,16 @@ internal static class GpuPassPlan
                 // The surface counts as opaque from here, so sky, clouds, fog and rain end at it.
                 if (shape.Water)
                 {
-                    Add(Water, [Input(Depth, RenderResourceState.ShaderRead)],
+                    ImmutableArray<RenderPassInput> seen = [Input(Depth, RenderResourceState.ShaderRead)];
+                    if (shape.Mirror)
+                    {
+                        Add(Mirror, [Input(drawColor, RenderResourceState.ShaderRead), .. seen], [Levels(MirrorDepth), Levels(MirrorColor)]);
+                        seen = [.. seen, new(MirrorDepth, mirrorLevels, RenderResourceState.ShaderRead), new(MirrorColor, mirrorLevels, RenderResourceState.ShaderRead)];
+
+                        RenderPassOutput Levels(RenderResourceId id) => new(id, mirrorLevels, RenderResourceState.UnorderedAccess,
+                            RenderLoadAction.Discard, RenderStoreAction.Store, RenderWriteCoverage.Complete);
+                    }
+                    Add(Water, seen,
                         [Output(drawColor, RenderResourceState.ColorAttachment, RenderLoadAction.Load)]);
                     Add(WaterDepth, [], [Output(Depth, RenderResourceState.DepthWrite, RenderLoadAction.Load)]);
                 }
@@ -452,7 +473,7 @@ internal static class GpuPassPlan
         if (shape.Readback)
             Add(Readback, [Input(PackedReadback, RenderResourceState.Readback)], []);
         return RenderPlanValidator.TryValidate(new(resources.ToImmutable(), passes.ToImmutable()),
-            shape.ImageExposure ? RenderPlanCapabilities.UnorderedAccess : RenderPlanCapabilities.None, out plan, out _);
+            shape.ImageExposure || shape.Mirror ? RenderPlanCapabilities.UnorderedAccess : RenderPlanCapabilities.None, out plan, out _);
 
         void Add(RenderPassId id, ImmutableArray<RenderPassInput> inputs, ImmutableArray<RenderPassOutput> outputs)
         {

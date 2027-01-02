@@ -1087,12 +1087,20 @@ internal sealed unsafe partial class GpuDevice
                         timingLayout.ImageEnd = shadowTiming.Stamp(commands, ref timingLayout);
                 }
             }
-            else if (pass == GpuPassPlan.Water)
+            else if (pass == GpuPassPlan.Mirror)
             {
+                // A part of the time of water.
                 if (shadowTiming is { MeasuresSky: true })
                     timingLayout.WaterStart = shadowTiming.Stamp(commands, ref timingLayout);
+                WriteMirror(commands, target, optical: _recordingVolumeForeground);
+            }
+            else if (pass == GpuPassPlan.Water)
+            {
+                if (shadowTiming is { MeasuresSky: true } && !_recordingMirror)
+                    timingLayout.WaterStart = shadowTiming.Stamp(commands, ref timingLayout);
                 WriteWaterConstants(target, frame.Scene!.Value);
-                DrawWater(commands, target, rtv, simple: frame.Scene!.Value.Water!.Value.Simple, optical: _recordingVolumeForeground);
+                DrawWater(commands, target, rtv, simple: frame.Scene!.Value.Water!.Value.Simple, optical: _recordingVolumeForeground,
+                    near: frame.Scene!.Value.NearPlane);
             }
             else if (pass == GpuPassPlan.WaterDepth || pass == GpuPassPlan.ForegroundWaterCopy)
             {

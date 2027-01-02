@@ -30,6 +30,7 @@ No mesh, no streaming and no state between frames. A triangle covers the screen,
 
 | Pass | Runs after | Writes |
 | --- | --- | --- |
+| `Mirror` | terrain and objects, only with reflections | nearest depth and color of the scene in levels |
 | `Water` | terrain and objects | color, blended over the scene |
 | `WaterDepth` | `Water` | depth of the surface |
 | `ForegroundWaterCopy` | `WaterDepth`, on the foreground route | the finished water in the replayed world |
@@ -75,6 +76,8 @@ No mesh, no streaming and no state between frames. A triangle covers the screen,
   Seven waves from 0.4 to 1.3 m act as lenses above the place where the bent sunlight enters. The ground keeps its brightness
   on average, on lakes too, in the distance the pattern fades, and it ignores shadows on the ground. A simple sea and a camera below the surface show none.
 - **Light in crests:** the color of deep water grows with the height of the wave, most against the sun.
+- **Reflections:** with `RenderWater.Reflections`, water shows the terrain and the objects around it, where the image shows them.
+  See [Reflections from the image](scene-reflection.md). It is an opt-in preview. A simple sea has none. Ice stays matte.
 - **Distance:** a wave fades out as soon as a pixel covers more of it than it can show. Its slope then widens the glint
   and lowers the reflection at the horizon, so distant water neither flickers nor turns into a mirror.
 - **Spray:** places on a grid of 2.5 m ask in turn, every five seconds, whether a crest breaks there. If so, up to seven small
@@ -124,7 +127,8 @@ the depth target always allows a shader view.
   coast in view. `benchmarks/Measure-OpticalEffects.ps1` reports the passes as `waterUs`:
   the view `globe-down` fills the screen, and `layers-water` in `world-day` looks along the beach to the horizon.
   `clouds-reduced-water-simple` is the simple sea in the same view, and `clouds-reduced-water-sun`
-  adds sunlight with its foam and glint. `clouds-reduced-water-seabed` also has the light on the ground. `clouds-reduced-water-spray`
+  adds sunlight with its foam and glint. `clouds-reduced-water-seabed` also has the light on the ground. `clouds-reduced-water-mirror`
+  has reflections instead, and includes the pass `Mirror`. `clouds-reduced-water-spray`
   is a storm with flying drops, whose pass counts as `rainUs`.
 - On the reference laptop the full sea took 0.68 ms along the beach and the simple sea 0.20 ms, while the foreground route still
   computed the water twice. It now does so once and copies the result. A new GPU measurement is open.

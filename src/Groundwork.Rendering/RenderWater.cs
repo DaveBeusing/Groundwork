@@ -44,6 +44,10 @@ public readonly record struct RenderWater(double RadiusMeters, PropPoint Eye, do
     /// <summary>The pattern of sunlight that waves draw on shallow ground. It needs sunlight, and a simple sea has none.</summary>
     public bool SeabedLight { get; init; }
 
+    /// <summary>The water shows the scene around it instead of the computed sky alone. What the image does not show stays sky. A
+    /// simple sea has none.</summary>
+    public bool Reflections { get; init; }
+
     public const double MinimumRadiusMeters = 256;
     public const double MaximumRadiusMeters = 1e8;
     public const float MaximumRadiance = 1024;
