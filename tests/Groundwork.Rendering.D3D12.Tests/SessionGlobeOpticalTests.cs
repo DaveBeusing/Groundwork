@@ -308,9 +308,14 @@ public sealed partial class PresentationSmokeTests
         int width = 192, int height = 108)
     {
         Assert.IsTrue(request.IsValid, "A refusal must come from the renderer, not from an invalid frame.");
-        var pixels = GpuDevice.RenderOffscreen(gpu, width, height, request);
-        Assert.AreEqual(expected, gpu.OpticalStatusForTests);
-        return pixels;
+        var started = System.Diagnostics.Stopwatch.GetTimestamp();
+        try
+        {
+            var pixels = GpuDevice.RenderOffscreen(gpu, width, height, request);
+            Assert.AreEqual(expected, gpu.OpticalStatusForTests);
+            return pixels;
+        }
+        finally { Console.WriteLine($"SESSION GLOBE frame {System.Diagnostics.Stopwatch.GetElapsedTime(started).TotalSeconds:F2} s"); }
     }
 
     // The lens gives a pixel the size that it has in a game.
@@ -441,18 +446,21 @@ public sealed partial class PresentationSmokeTests
     }
 
     [TestMethod, TestCategory("WindowsDesktopSmoke")]
-    [DataRow(true)]
-    [DataRow(false)]
-    public void WarpVolumeAuroraSceneOutputSessionGlobeTakesTheCloudPipelinesOfTheLastRenderer(bool layers)
+    [DataRow(true, false)]
+    [DataRow(true, true)]
+    [DataRow(false, false)]
+    public void WarpVolumeAuroraSceneOutputSessionGlobeTakesTheCloudPipelinesOfTheLastRenderer(bool layers, bool detail)
     {
+        var copy = detail ? "Detail" : "";
         string[] shared = ["SceneOutput.ps.dxil", "SceneColor.VolumeOptical.ps.dxil", "SceneColor.Preview.Sky.ps.dxil",
-            .. layers ? ["CloudColumns.cs.dxil", "CloudBulges.cs.dxil", "SceneColor.TemporalCloudTrace.ps.dxil",
-                "SceneColor.TemporalCloudTraceGround.ps.dxil",
-                "SceneColor.TemporalCloudResolve.ps.dxil", "SceneColor.VolumeForegroundOpticalTemporal.ps.dxil"]
+            .. layers ? ["CloudColumns.cs.dxil", "CloudBulges.cs.dxil", $"SceneColor.TemporalCloudTrace{copy}.ps.dxil",
+                $"SceneColor.TemporalCloudTraceGround{copy}.ps.dxil",
+                "SceneColor.TemporalCloudResolve.ps.dxil", $"SceneColor.VolumeForegroundOpticalTemporal{copy}.ps.dxil"]
                 : (string[])["SceneColor.VolumeForegroundOptical.ps.dxil"]];
         var frame = SessionGlobeFrame(125, -.3f);
         frame = layers ? WithGlobeLayers(frame, GlobeLayers) : WithGlobeClouds(frame);
         if (layers) frame = frame with { Sky = WithTemporalClouds(frame.Sky!.Value) };
+        if (detail) frame = frame with { Sky = WithCloudDetail(frame.Sky!.Value) };
         using var session = new D3D12DeviceSession(QualificationDiagnostics, useWarp: true);
         var pixels = new OffscreenFrame[2];
         for (var index = 0; index < pixels.Length; index++)

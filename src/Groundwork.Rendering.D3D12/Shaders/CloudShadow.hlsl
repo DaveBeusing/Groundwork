@@ -60,6 +60,7 @@ void CloudShadowCS(uint2 texel : SV_DispatchThreadID)
     [branch] if (!border && !Seen(position, b, squared, size)) return;
     float level = sqrt(max(0, 1 - b * b / squared));
     float depth = 0;
+    // The shade ignores the detail: it would let the map jump in the wind and cost a lookup more.
     float upper = 0;
     // The lowest layer comes last, so the sum before it serves ground above it.
     [unroll] for (uint turn = 1; turn <= CLOUD_LAYER_COUNT; turn++)
@@ -77,7 +78,7 @@ void CloudShadowCS(uint2 texel : SV_DispatchThreadID)
             {
                 float covered = min(stride, way - from);
                 depth += CloudLayerDensity(CloudStack, CloudColumns, layer, position + sun * (start + from + 0.5 * covered),
-                    true, level * stride) * shell.z * covered;
+                    CLOUD_SMOOTH, level * stride) * shell.z * covered;
             }
         }
     }

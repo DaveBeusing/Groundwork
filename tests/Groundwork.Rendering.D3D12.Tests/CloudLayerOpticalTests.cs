@@ -9,6 +9,8 @@ public sealed partial class PresentationSmokeTests
     private static readonly CloudLayers BrokenLayers = new(42, Vector3.UnitX, new(64, 16, .4f, 20, 24, 1, 0, 0),
         new(84, 4, .4f, 4, 20, 0, 0, 0), new(100, 8, .5f, .5f, 24, 0, 1, 0));
 
+    private static RenderSky WithCloudDetail(RenderSky sky) => sky with { CloudLayers = sky.CloudLayers!.Value with { Detail = 1 } };
+
     private static RenderSky WithCloudLayers(RenderSky sky, CloudLayers layers) => sky with { Clouds = null, CloudLayers = layers };
 
     [TestMethod, TestCategory("WindowsDesktopSmoke")]
@@ -50,6 +52,70 @@ public sealed partial class PresentationSmokeTests
             Assert.AreEqual(actual.Snapshot.GetBalance(D3D12ResourceOwner.Optical).LiveBytes,
                 reduced.Snapshot.GetBalance(D3D12ResourceOwner.Optical).LiveBytes);
         }
+    }
+
+    [TestMethod, TestCategory("WindowsDesktopSmoke")]
+    public async Task WarpVolumeAuroraSceneOutputCloudDetailShapesTheCloudsOnly()
+    {
+        await using var run = await VolumeAuroraNativeRun.Start(true, sceneColor: PlainSceneOutput);
+        var sky = WithCloudLayers(VolumeCloudSky() with { Optical = new(1, RenderOpticalQuality.FullResolution128) { VolumeSky = true } },
+            BrokenLayers);
+        var smooth = await run.Draw(run.Camera() with { Sky = sky });
+        var detailed = await run.Draw(run.Camera() with { Sky = WithCloudDetail(sky) });
+        Assert.AreEqual(D3D12OpticalStatus.ReadyRasterSky, detailed.Snapshot.OpticalStatus, $"Refused: {detailed.Snapshot.VolumeOpticalReason}.");
+        SaveVolumeSeamEvidence(smooth.Pixels, detailed.Pixels, "cloud-detail");
+        int changed = 0, pixels = 0;
+        long before = 0, after = 0;
+        for (var y = 0; y < smooth.Pixels.Height; y++)
+        for (var x = 0; x < smooth.Pixels.Width; x++)
+        {
+            Assert.AreEqual(smooth.Pixels.DepthAt(x, y), detailed.Pixels.DepthAt(x, y));
+            var a = smooth.Pixels.ColorAt(x, y);
+            var b = detailed.Pixels.ColorAt(x, y);
+            if (smooth.Pixels.DepthAt(x, y) < 1)
+            {
+                Assert.IsTrue(a.SequenceEqual(b), $"Cloud detail changed the ground at {x},{y}.");
+                continue;
+            }
+            pixels++;
+            before += a[1];
+            after += b[1];
+            if (!a.SequenceEqual(b)) changed++;
+        }
+        Console.WriteLine($"CLOUD DETAIL IMAGE changed {changed} of {pixels}; mean green {before / (double)pixels:0.0} to {after / (double)pixels:0.0}");
+        Assert.IsGreaterThan(pixels / 20, changed);
+        // Structure moves light around. It must not turn the whole sky brighter or darker.
+        Assert.AreEqual(before / (double)pixels, after / (double)pixels, 16);
+        AssertVolumeAuroraSame(detailed.Pixels, (await run.Draw(run.Camera() with { Sky = WithCloudDetail(sky) })).Pixels);
+    }
+
+    [TestMethod, TestCategory("WindowsDesktopSmoke")]
+    public async Task WarpVolumeAuroraSceneOutputCloudDetailDarkensABaseWithoutSunlight()
+    {
+        // The sun is up, but the clouds receive sky light only. The cloud above must still hide the sky.
+        await using var run = await VolumeAuroraNativeRun.Start(true, sceneColor: PlainSceneOutput);
+        var plain = VolumeCloudSky();
+        var sun = Vector3.Normalize(plain.EyeMeters);
+        var sky = WithCloudLayers(plain with
+        {
+            SunDirection = sun, CloudLighting = plain.CloudLighting!.Value with { SunDirection = sun },
+            Optical = new(1, RenderOpticalQuality.FullResolution128) { VolumeSky = true },
+        }, ClosedDeck);
+        var smooth = await run.Draw(run.Camera() with { Sky = sky });
+        var detailed = await run.Draw(run.Camera() with { Sky = WithCloudDetail(sky) });
+        Assert.AreEqual(D3D12OpticalStatus.ReadyRasterSky, detailed.Snapshot.OpticalStatus, $"Refused: {detailed.Snapshot.VolumeOpticalReason}.");
+        SaveVolumeSeamEvidence(smooth.Pixels, detailed.Pixels, "cloud-detail-sky-light");
+        long before = 0, after = 0;
+        for (var y = 0; y < smooth.Pixels.Height; y++)
+        for (var x = 0; x < smooth.Pixels.Width; x++)
+        {
+            if (smooth.Pixels.DepthAt(x, y) < 1) continue;
+            before += smooth.Pixels.ColorAt(x, y)[1];
+            after += detailed.Pixels.ColorAt(x, y)[1];
+        }
+        Console.WriteLine($"CLOUD DETAIL SKY LIGHT green {before} to {after}");
+        Assert.IsGreaterThan(0L, before);
+        Assert.IsLessThan(before, after);
     }
 
     [TestMethod, TestCategory("WindowsDesktopSmoke")]

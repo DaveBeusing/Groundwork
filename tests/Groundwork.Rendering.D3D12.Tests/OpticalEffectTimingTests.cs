@@ -51,7 +51,7 @@ public sealed partial class PresentationSmokeTests
             Assert.AreEqual("warp", report.RootElement.GetProperty("adapterKind").GetString());
             var timings = report.RootElement.GetProperty("timings").EnumerateArray().ToArray();
             // Five globe views include temporal layers; closed ice, lake, grain and cliffs add four rows.
-            Assert.HasCount(51 + 5 * 4 + 4, timings);
+            Assert.HasCount(53 + 5 * 4 + 4, timings);
             foreach (var timing in timings)
             {
                 var effect = timing.GetProperty("Effect").GetString()!;
@@ -524,6 +524,7 @@ public sealed partial class PresentationSmokeTests
             new("layers-rain", layers, Rain: .5f),
             new("layers-rain-heavy", layers, Rain: 1),
             new("layers-snow-heavy", layers, Rain: 1, Snow: 1),
+            new("layers-detail", WithCloudDetail(layers)),
             new("layers-lightning", layers, Lightning: true),
             // Distance and radius: one cloud over half of the image, and the burst of an explosion 30 m away.
             new("layers-smoke", layers, Smoke: new(12, 13)),
@@ -533,6 +534,7 @@ public sealed partial class PresentationSmokeTests
             new("layers-particles-large", layers, Particles: true, Large: true),
             new("layers-engines", layers, Engines: true),
             new("layers-temporal", temporal, KeepsHistory: true),
+            new("layers-temporal-detail", WithCloudDetail(temporal), KeepsHistory: true),
             new("layers-temporal-stars", stars, KeepsHistory: true),
             new("deck", layers with { CloudLayers = GlobeDeck }),
             new("aurora", air with { Aurora = natural.Aurora }),

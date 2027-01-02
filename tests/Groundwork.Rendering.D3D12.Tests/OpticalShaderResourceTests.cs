@@ -57,6 +57,7 @@ public sealed class OpticalShaderResourceTests
         var layered = Read(name + "Layered.ps.dxil");
         Assert.IsTrue(layered.AsSpan().StartsWith("DXBC"u8));
         Assert.IsFalse(Read(name + ".ps.dxil").AsSpan().SequenceEqual(layered));
+        AssertDetailIsACopy(name + "Layered");
     }
 
     [TestMethod]
@@ -67,10 +68,20 @@ public sealed class OpticalShaderResourceTests
         Assert.IsTrue(Read("SceneColor.TemporalCloudTrace.ps.dxil").AsSpan().StartsWith("DXBC"u8));
         Assert.IsTrue(Read("SceneColor.TemporalCloudTraceGround.ps.dxil").AsSpan().StartsWith("DXBC"u8));
         Assert.IsFalse(Read("SceneColor.TemporalCloudTrace.ps.dxil").AsSpan().SequenceEqual(Read("SceneColor.TemporalCloudTraceGround.ps.dxil")));
+        AssertDetailIsACopy("SceneColor.TemporalCloudTrace");
+        AssertDetailIsACopy("SceneColor.TemporalCloudTraceGround");
+        AssertDetailIsACopy(name + "Temporal");
         Assert.IsTrue(Read("SceneColor.TemporalCloudResolve.ps.dxil").AsSpan().StartsWith("DXBC"u8));
         var temporal = Read(name + "Temporal.ps.dxil");
         Assert.IsTrue(temporal.AsSpan().StartsWith("DXBC"u8));
         Assert.IsFalse(Read(name + "Layered.ps.dxil").AsSpan().SequenceEqual(temporal));
+    }
+
+    private static void AssertDetailIsACopy(string name)
+    {
+        var detail = Read(name + "Detail.ps.dxil");
+        Assert.IsTrue(detail.AsSpan().StartsWith("DXBC"u8));
+        Assert.IsFalse(Read(name + ".ps.dxil").AsSpan().SequenceEqual(detail));
     }
 
     private static byte[] Read(string resource)
