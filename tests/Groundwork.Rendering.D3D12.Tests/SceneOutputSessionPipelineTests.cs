@@ -5,7 +5,7 @@ namespace Groundwork.Rendering.D3D12.Tests;
 public sealed partial class PresentationSmokeTests
 {
     [TestMethod]
-    public void WarpSessionWaterAndAmbientOcclusionTakeThePipelinesOfTheLastRenderer()
+    public void WarpSceneOutputSessionWaterAndAmbientOcclusionTakeThePipelinesOfTheLastRenderer()
     {
         var frame = WithGlobeWater(WithGlobeClouds(SessionGlobeFrame(125, -.3f)), -.3);
         frame = frame with { Scene = frame.Scene!.Value with { AmbientOcclusion = new(8, 1) } };
@@ -21,7 +21,7 @@ public sealed partial class PresentationSmokeTests
     }
 
     [TestMethod]
-    public void WarpSessionRainAndSnowTakeThePipelinesOfTheLastRenderer()
+    public void WarpSceneOutputSessionRainAndSnowTakeThePipelinesOfTheLastRenderer()
     {
         var scene = new RenderScene(Matrix4x4.Identity, Vector4.One, Matrix4x4.Identity, 1, .1f, 100)
         {
@@ -40,11 +40,11 @@ public sealed partial class PresentationSmokeTests
     [TestMethod]
     [DataRow(false)]
     [DataRow(true)]
-    public void WarpSessionPropShadowsTakeThePipelinesOfTheLastRenderer(bool masked) =>
+    public void WarpSceneOutputSessionPropShadowsTakeThePipelinesOfTheLastRenderer(bool masked) =>
         VerifySessionPipelines((session, trace) =>
         {
             using var fixture = new PropUvFixture(true, alphaMaskRequired: masked, varyingMaskUvs: masked, terrain: PropShadowWall(),
-                castsShadow: true, fade: TimeFade, session: session, trace: trace);
+                castsShadow: true, fade: TimeFade, sceneColorOutput: new(), session: session, trace: trace);
             fixture.Gpu.PropFadeClockForTests = () => 0;
             fixture.DrawLit(null, WithPropShadows);
             return fixture.DrawLit(null, WithPropShadows);
@@ -52,7 +52,7 @@ public sealed partial class PresentationSmokeTests
 
     // Each of these pipelines has an optical peer. Terrain and its shadow also have a variant with normals.
     [TestMethod]
-    public void WarpSessionTerrainAndPropsTakeThePipelinesOfTheLastRenderer() =>
+    public void WarpSceneOutputSessionTerrainAndPropsTakeThePipelinesOfTheLastRenderer() =>
         VerifySessionPipelines((session, trace) =>
         {
             using var fixture = new PropUvFixture(true, terrain: PropShadowWall(), castsShadow: true, fade: TimeFade,
@@ -69,13 +69,13 @@ public sealed partial class PresentationSmokeTests
         camera with { PropShadows = true, PropSunlight = true, PropReceiveShadows = true };
 
     [TestMethod]
-    public void WarpSessionPropShadowsWithAnotherSamplerKeepTheirOwnPipelines()
+    public void WarpSceneOutputSessionPropShadowsWithAnotherSamplerKeepTheirOwnPipelines()
     {
         using var session = new D3D12DeviceSession(QualificationDiagnostics, useWarp: true);
         foreach (var mipTail in new[] { true, false, true })
         {
             var trace = new D3D12PipelineTrace();
-            using var fixture = new PropUvFixture(true, terrain: PropShadowWall(), castsShadow: true, propMipTailPreview: mipTail,
+            using var fixture = new PropUvFixture(true, terrain: PropShadowWall(), castsShadow: true, propMipTailPreview: mipTail, sceneColorOutput: new(),
                 session: session, trace: trace);
             fixture.DrawLit(null, WithPropShadows);
             Assert.AreEqual(1, trace.Read(out _).Count(record => record.Shader == "PropShadow.vs.dxil"));
