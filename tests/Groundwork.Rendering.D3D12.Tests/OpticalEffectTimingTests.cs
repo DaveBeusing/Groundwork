@@ -42,8 +42,8 @@ public sealed partial class PresentationSmokeTests
             using var report = JsonDocument.Parse(await File.ReadAllBytesAsync(output));
             Assert.AreEqual("warp", report.RootElement.GetProperty("adapterKind").GetString());
             var timings = report.RootElement.GetProperty("timings").EnumerateArray().ToArray();
-            // Five globe views include temporal layers; closed ice and lake add two rows.
-            Assert.HasCount(25 + 5 * 4 + 2, timings);
+            // Five globe views include temporal layers; closed ice, lake, grain and cliffs add four rows.
+            Assert.HasCount(25 + 5 * 4 + 4, timings);
             foreach (var timing in timings)
             {
                 var effect = timing.GetProperty("Effect").GetString()!;
@@ -134,7 +134,7 @@ public sealed partial class PresentationSmokeTests
                     Water = effect.Water ? NaturalWater(camera, .5) : null, CloudShadows = effect.Shadow ? new(1) : null };
         }
 
-        using (var gpu = SessionGlobeDevice(warp: warp, diagnostics: warp))
+        using (var gpu = SessionGlobeDevice(warp: warp, diagnostics: warp, normals: true))
         {
             Assert.AreEqual(adapter, gpu.Adapter, "World and globe views need the same adapter.");
             if (stableClock) HoldStableClock(gpu);
@@ -150,7 +150,8 @@ public sealed partial class PresentationSmokeTests
                     [("layers", layered), ("layers-water", WithGlobeWater(layered, 1)), ("deck", WithGlobeLayers(request, GlobeDeck))];
                 if (name == "globe-down")
                     layers = [.. layers, ("layers-water-ice", WithClosedIce(WithGlobeWater(layered, 1))),
-                        ("layers-water-lake", WithWideLake(WithGlobeWater(layered, -5)))];
+                        ("layers-water-lake", WithWideLake(WithGlobeWater(layered, -5))),
+                        ("layers-grain", WithGrain(layered, cliffs: false)), ("layers-cliffs", WithGrain(layered, cliffs: true))];
                 var first = new Dictionary<string, OffscreenFrame>();
                 var samples = layers.Select(_ => new List<SkyGpuTiming>()).ToArray();
                 for (var frame = -1; frame < frames; frame++)
@@ -167,6 +168,7 @@ public sealed partial class PresentationSmokeTests
                     // The sea of the lake lies below the ground, so only the lake can cover it. It looks like the sea at its level.
                     AssertWaterCoversTheImage(first["layers"], first["layers-water-lake"]);
                     AssertWaterCoversTheImage(first["layers"], first["layers-water-ice"], first["layers-water"]);
+                    AssertGrainCoversTheImage(first["layers-grain"], first["layers-cliffs"]);
                 }
                 // This level needs its own history, so it cannot alternate with the others.
                 var kept = new List<SkyGpuTiming>();
@@ -273,6 +275,22 @@ public sealed partial class PresentationSmokeTests
         edges.Fill(.5f);
         var sun = new RenderSunlight(frame.Sky!.Value.SunDirection, new(.8f), new(.2f));
         return WithWater(frame, frame.Scene!.Value.Water!.Value with { Ice = new(BelowTheCamera(frame), edges, edges, .1f), Sunlight = sun });
+    }
+
+    // Cliffs need a wall. The planet of the pattern lies to the side of the globe, so the ground below the camera is steep for it.
+    private static RenderFrame WithGrain(RenderFrame frame, bool cliffs)
+    {
+        const float radius = 4000;
+        var side = radius * Vector3.Normalize(Vector3.Cross(frame.Sky!.Value.EyeMeters, Vector3.UnitZ));
+        return frame with
+        {
+            Scene = frame.Scene!.Value with
+            {
+                Sunlight = new(frame.Sky!.Value.SunDirection, new(.8f), new(.2f)),
+                TerrainGrainOffset = Vector3.Zero,
+                TerrainCliffs = cliffs ? new(side, radius) : null,
+            },
+        };
     }
 
     // The ground hides the sea below it, so the row shows a lake and the rejected pixels of the sea.
