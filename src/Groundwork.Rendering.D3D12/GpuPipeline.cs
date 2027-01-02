@@ -996,6 +996,14 @@ internal sealed unsafe partial class GpuDevice
                 if (shadowTiming is { MeasuresSky: true })
                     timingLayout.WaterEnd = shadowTiming.Stamp(commands, ref timingLayout);
             }
+            else if (pass == GpuPassPlan.Particles)
+            {
+                if (shadowTiming is { MeasuresSky: true })
+                    timingLayout.ParticlesStart = shadowTiming.Stamp(commands, ref timingLayout);
+                DrawParticles(commands, target, frame.Scene!.Value, shadows.Constants);
+                if (shadowTiming is { MeasuresSky: true })
+                    timingLayout.ParticlesEnd = shadowTiming.Stamp(commands, ref timingLayout);
+            }
             else if (pass == GpuPassPlan.Rain)
             {
                 if (shadowTiming is { MeasuresSky: true })
