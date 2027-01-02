@@ -262,22 +262,28 @@ internal sealed unsafe partial class GpuDevice
         uint parameterCount = litFusion || propMaterials ? 5u : props && shadow ? PropReceiverTable + 1 : fusedSky || props || texture || terrainAppearance ? 3u : shadow ? 2u : 1u;
         if (props)
         {
-            // Constants and map of the cloud shadow, then the bounced light, in every block of ground descriptors.
+            // Constants and map of the cloud shadow, then ground textures and their constants, then the bounced light. They lie next
+            // to each other in every block of ground descriptors.
             terrainRanges[0] = new()
             {
                 RangeType = D3D12_DESCRIPTOR_RANGE_TYPE.D3D12_DESCRIPTOR_RANGE_TYPE_CBV, NumDescriptors = 1, BaseShaderRegister = 3,
             };
             terrainRanges[1] = new()
             {
-                RangeType = D3D12_DESCRIPTOR_RANGE_TYPE.D3D12_DESCRIPTOR_RANGE_TYPE_SRV, NumDescriptors = 1, RegisterSpace = 2,
+                RangeType = D3D12_DESCRIPTOR_RANGE_TYPE.D3D12_DESCRIPTOR_RANGE_TYPE_SRV, NumDescriptors = 2, RegisterSpace = 2,
                 OffsetInDescriptorsFromTableStart = 1,
             };
-            BouncedLightRanges(terrainRanges + 2, BouncedLightGroundDescriptor - CloudShadowGroundDescriptor);
+            terrainRanges[2] = terrainRanges[1] with
+            {
+                RangeType = D3D12_DESCRIPTOR_RANGE_TYPE.D3D12_DESCRIPTOR_RANGE_TYPE_CBV, NumDescriptors = 1,
+                OffsetInDescriptorsFromTableStart = 3,
+            };
+            BouncedLightRanges(terrainRanges + 3, BouncedLightGroundDescriptor - CloudShadowGroundDescriptor);
             parameters[parameterCount++] = new()
             {
                 ParameterType = D3D12_ROOT_PARAMETER_TYPE.D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE,
                 ShaderVisibility = D3D12_SHADER_VISIBILITY.D3D12_SHADER_VISIBILITY_PIXEL,
-                DescriptorTable = new() { NumDescriptorRanges = 4, pDescriptorRanges = terrainRanges },
+                DescriptorTable = new() { NumDescriptorRanges = 5, pDescriptorRanges = terrainRanges },
             };
         }
         if (snowGround)
@@ -326,7 +332,7 @@ internal sealed unsafe partial class GpuDevice
             }
         }
         var samplerCount = litFusion ? 3u : texture || terrainAppearance || propMaterials ? 2u : fusedSky || shadow ? 1u : 0u;
-        if (snowGround)
+        if (snowGround || props)
             samplers[samplerCount++] = GroundSampler();
         var rootDescription = new D3D12_ROOT_SIGNATURE_DESC
         {
@@ -378,18 +384,18 @@ internal sealed unsafe partial class GpuDevice
         bool skyAtlasPrefilter = false, bool skyExteriorPrefilter = false, bool skyAdaptiveRate = false,
         bool skyFineTile = false, ID3D12Device2* meshDevice = null, bool skyAdaptiveSingleDraw = false,
         bool fusedSky = false, bool flatFusedSky = false, bool skySunlit = false, bool terrainSingleAxis = false,
-        bool propMaterials = false, bool opticalComposite = false, bool volumeOpticalComposite = false, bool volumeCloudOpticalComposite = false, bool volumeForegroundOpticalComposite = false, bool reducedClouds = false, bool layeredClouds = false, bool temporalClouds = false, bool propFade = false)
+        bool propMaterials = false, bool opticalComposite = false, bool volumeOpticalComposite = false, bool volumeCloudOpticalComposite = false, bool volumeForegroundOpticalComposite = false, bool reducedClouds = false, bool layeredClouds = false, bool temporalClouds = false, bool propFade = false, bool propSurface = false, bool propLeaves = false)
     {
         var preview = TwilightPreviewEnabledForTests;
         var filteredTerrain = terrainAppearance && TerrainMipTailPreview;
-        var vertexShader = meshDevice != null ? Array.Empty<byte>() : LoadShader(propMaterials ? "PropsMaterial.vs.dxil" : flatFusedSky ? "Preview.TerrainFlatSky.vs.dxil" :
+        var vertexShader = meshDevice != null ? Array.Empty<byte>() : LoadShader(propMaterials || propSurface ? "PropsMaterial.vs.dxil" : flatFusedSky ? "Preview.TerrainFlatSky.vs.dxil" :
             fusedSky ? terrainAppearance ? "Preview.TerrainAtlasAppearanceSky.vs.dxil" : "Preview.TerrainAtlasSky.vs.dxil" :
             terrainAppearance ? "TerrainAppearance.vs.dxil" : props ? "Props.vs.dxil" :
             depthOnly ? "ShadowDepth.vs.dxil" : sky ? skyFineTile ? "Preview.SkyFineTile.vs.dxil" :
             skySolarTable ? "Preview.SkySolarTable.vs.dxil" :
             preview ? "Preview.Sky.vs.dxil" : "Sky.vs.dxil" :
             normals ? "TerrainNormals.vs.dxil" : "Cube.vs.dxil");
-        if (props || propMaterials) VerifyPropPositionProfile(vertexShader, propMaterials);
+        if (props || propMaterials) VerifyPropPositionProfile(vertexShader, propMaterials || propSurface);
         var pixelShaderName = props && !propMaterials ? shadow ? "PropsShadowed.ps.dxil" : "PropsColor.ps.dxil" : propMaterials ? (PropMipTailPreview ? "PropsMaterialMipTail.ps.dxil" : "PropsMaterial.ps.dxil") : sky ? skyLookup ? "SkyLookup.ps.dxil" :
             skyAdaptiveSingleDraw ? skyExteriorPrefilter ? "SkyExteriorSingleDraw.ps.dxil" : "SkyAtlasSingleDraw.ps.dxil" :
             skyAdaptiveRate ? skyExteriorPrefilter ? "SkyExteriorAdaptiveRate.ps.dxil" : "SkyAtlasAdaptiveRate.ps.dxil" :
@@ -416,6 +422,7 @@ internal sealed unsafe partial class GpuDevice
             pixelShaderName = $"Preview.Terrain{chart}{material}{lighting}Sky.ps.dxil";
         }
         if (propFade) pixelShaderName = propMaterials ? pixelShaderName.Replace(".ps.", "Fade.ps.", StringComparison.Ordinal) : shadow ? "PropsShadowedFade.ps.dxil" : "PropsFade.ps.dxil";
+        if (propSurface) pixelShaderName = $"Props{(propLeaves ? "Leaves" : "Surface")}{(shadow ? "Shadowed" : "")}{(propFade ? "Fade" : "")}.ps.dxil";
         if (opticalComposite) pixelShaderName = "Optical.ps.dxil";
         if (volumeOpticalComposite) pixelShaderName = "VolumeOptical.ps.dxil";
         if (volumeCloudOpticalComposite) pixelShaderName = "VolumeCloudOptical.ps.dxil";
@@ -472,7 +479,7 @@ internal sealed unsafe partial class GpuDevice
                 Format = DXGI_FORMAT.DXGI_FORMAT_R32_UINT,
                 AlignedByteOffset = VertexStride,
             };
-            if (propMaterials)
+            if (propMaterials || propSurface)
             {
                 elements[2] = new()
                 {
@@ -498,7 +505,7 @@ internal sealed unsafe partial class GpuDevice
                 InputLayout = sky ? default : new D3D12_INPUT_LAYOUT_DESC
                 {
                     pInputElementDescs = elements,
-                    NumElements = terrainAppearance || propMaterials ? 5u : depthOnly ? 1u : normals ? 3u : 2u,
+                    NumElements = terrainAppearance || propMaterials || propSurface ? 5u : depthOnly ? 1u : normals ? 3u : 2u,
                 },
                 SampleMask = uint.MaxValue,
                 RasterizerState = new D3D12_RASTERIZER_DESC
