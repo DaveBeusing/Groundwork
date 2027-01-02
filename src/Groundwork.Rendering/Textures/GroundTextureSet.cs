@@ -4,7 +4,7 @@ namespace Groundwork.Rendering.Textures;
 
 /// <summary>One kind of ground. The color comes from the terrain, the texture only changes it.</summary>
 /// <param name="Texture">Linear RGBA8 data with all mips. Red and green hold the slope along the two texture axes, blue the
-/// lightness. In these three 128 is zero, and their mean must be zero. Alpha holds the height from 0 to 255.</param>
+/// lightness. In these three 128 is zero, and their mean must be zero. Alpha holds the height from 0 to 255, see <see cref="ReadHeight"/>.</param>
 /// <param name="Tone">Relative change of red, green and blue at the full lightness. Different values shift the hue.</param>
 /// <param name="Slope">Rise per metre at the full red or green.</param>
 /// <param name="Structure">Strength from 0 to 1 of the coarse noise that hides the repeats.</param>
@@ -13,8 +13,25 @@ namespace Groundwork.Rendering.Textures;
 /// the repeats. 1 shows none.</param>
 /// <param name="Scattered">Shows the texture in pieces, each with its own shift and turn, so that no repeat is left. It needs up to
 /// twice the samples and suits ground without a direction.</param>
+/// <param name="ReliefMeters">Gives ground near the eye real depth. The height of the surface above its middle at an alpha of about 218,
+/// at most <see cref="MaximumReliefMeters"/>. 0 keeps the ground flat.</param>
 public readonly record struct GroundTexture(CookedTexture Texture, Vector3 Tone, float Slope, float Structure, int Repeats, int Larger = 1,
-    bool Scattered = false);
+    bool Scattered = false, float ReliefMeters = 0)
+{
+    /// <summary>The relief then stays within three centimetres of the surface on which everything stands.</summary>
+    public const float MaximumReliefMeters = .015f;
+    internal const float ReliefLimit = 2;
+
+    /// <summary>Height above the middle of the surface, in units of <see cref="ReliefMeters"/>. Alpha holds rare high and deep places
+    /// compressed: with a = (alpha - 128) / 127 the height is a / sqrt(1 - a * a), at most 2 and at least -2.</summary>
+    /// <param name="alpha">From 0 to 255, also between two steps.</param>
+    public static float ReadHeight(float alpha)
+    {
+        var end = ReliefLimit / MathF.Sqrt(1 + ReliefLimit * ReliefLimit);
+        var part = Math.Clamp((alpha - 128) / 127, -end, end);
+        return part / MathF.Sqrt(1 - part * part);
+    }
+}
 
 /// <summary>An immutable set of ground textures. Terrain vertices choose from it with <see cref="Blend"/>.</summary>
 public sealed class GroundTextureSet
@@ -49,7 +66,7 @@ public sealed class GroundTextureSet
                 throw new ArgumentException("Slope and lightness of a ground texture need a mean of zero.", nameof(textures));
             if (!InRange(ground.Tone.X, -1, 1) || !InRange(ground.Tone.Y, -1, 1) || !InRange(ground.Tone.Z, -1, 1) ||
                 !InRange(ground.Slope, 0, 4) || !InRange(ground.Structure, 0, 1) || ground.Repeats is < 1 or > 1024 ||
-                ground.Larger < 1 || ground.Repeats % ground.Larger != 0)
+                !InRange(ground.ReliefMeters, 0, GroundTexture.MaximumReliefMeters) || ground.Larger < 1 || ground.Repeats % ground.Larger != 0)
                 throw new ArgumentException("A ground texture has values out of range.", nameof(textures));
         }
         _textures = textures.ToArray();
