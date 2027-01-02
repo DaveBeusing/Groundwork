@@ -26,10 +26,10 @@ compares each ray with an exact one.
 - Every picture that the image shows is found, at most two pixels from its exact place. Edges may move by two pixels.
 - Where the exact ray sees the sky, no box appears.
 - At most one ray in 1,000 takes a surface for the thing that it closely passes behind.
-- At 1920x1080 a ray reads 25 cells on average without the water in the pyramid and 31 with it. Water starts rays and never ends
+- At 1920x1080 a ray reads 22 cells on average without the water in the pyramid and 28 with it. Water starts rays and never ends
   one, so its pixels are best left out.
 - A ray along an upright edge walks pixel by pixel. The limit of 256 cells stops about one ray in 1,000 with a level
-  camera and one in 400 with a strongly rolled one. With 96 it is one in 85, and lines of sky appear beside posts.
+  camera and one in 400 with a strongly rolled one. With 96 it is one in 88, and lines of sky appear beside posts.
 
 ## Open
 
