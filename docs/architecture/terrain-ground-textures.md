@@ -29,11 +29,26 @@ weight of the third one is taken from both, so no texture appears at once. The
 higher texel wins within a narrow range, so stones stay above the grass.
 
 **Projection.** Each texture is projected along the axes of the planet, along
-at most two of them for each pixel. It therefore has no seam and no stretched
-cliff. Every texture repeats a whole number of times in 256 m, and the renderer
+at most two of them for each pixel. Up to 30 degrees from an axis there is only
+one, which stretches by 15 % at most. It therefore has no seam and no stretched cliff. Every texture repeats a whole number of times in 256 m, and the renderer
 passes the origin of the local frame modulo 256 m. A new render origin or a
 terrain edit does not move it. Two coarse layers of the grain noise hide the
 repeats. Geometry, depth, shadows and collision stay the same.
+
+**Scattered pieces.** `GroundTexture.Scattered` shows a kind in pieces on a grid of
+triangles with two corners for each repeat. A hash of the canonical corner gives each
+piece its own shift and turn, and slopes turn with it. The two strongest pieces
+blend in a narrow line that follows the height of the texture, so stones stay
+whole. The mix is scaled by the length of its shares and keeps its contrast. About
+two thirds of the pixels need one sample instead of two. Where a repeat covers fewer
+than 16 pixels, the kind turns back into the plain texture, and below eight pixels it costs
+nothing. Between these sizes a pixel reads both, so up to three samples instead of one.
+Use it for ground without a direction. Planks, sand with ripples or snow with wind ridges would turn.
+
+On a patch of 64 m the likeness of ground one to four repeats apart falls from 1.00
+to below 0.02. Mean brightness changes by at most 0.6 % and contrast by at
+most 0.9 %, also when high texels are light. `ScatteredGroundReference` in the
+tests is the CPU reference. A kind that leaves the value off keeps its pixels.
 
 **Rock structure.** With `VolumeCamera.TerrainRock` the third kind also shows the
 beds, cracks and veins of the [terrain grain](terrain-grain.md). Their strength is
@@ -63,3 +78,6 @@ pass, and 0.27 ms with the rock structure. The limit without that structure is
 `ground-textures` minus `ground`. The foreground route draws the terrain twice,
 so a frame pays it twice. Steep ground with two projections and the change to the
 larger copy are not measured, and neither are cliffs on textures.
+Scattered kinds have the limit of 0.15 ms more with ground over the whole screen.
+`ground-textures-small` is the costly case, where a larger copy takes over in the middle of the image.
+On the reference laptop they take 0.07 and 0.09 ms more. The ground of these views has one projection.

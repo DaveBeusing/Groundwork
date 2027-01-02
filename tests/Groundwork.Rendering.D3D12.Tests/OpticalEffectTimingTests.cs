@@ -10,7 +10,7 @@ public sealed partial class PresentationSmokeTests
     private static readonly JsonSerializerOptions OpticalTimingJson = new() { WriteIndented = true };
 
     private sealed record OpticalEffect(string Name, RenderSky Sky, bool KeepsHistory = false, float Rain = 0, float Snow = 0, bool Water = false,
-        bool SimpleWater = false, bool SunnyWater = false, bool SeabedLight = false, bool Spray = false, bool Ground = false, bool Grain = false, bool Rock = false, bool Occlusion = false, bool Temporal = false, bool Shadow = false, Vector2? Smoke = null, int Smokes = 1, bool Textures = false, bool Lightning = false, bool Wet = false, bool NearLight = false, RenderImage? Image = null, bool Particles = false, bool Large = false, bool Engines = false,
+        bool SimpleWater = false, bool SunnyWater = false, bool SeabedLight = false, bool Spray = false, bool Ground = false, bool Grain = false, bool Rock = false, bool Occlusion = false, bool Temporal = false, bool Shadow = false, Vector2? Smoke = null, int Smokes = 1, bool Textures = false, bool Lightning = false, bool Scattered = false, bool Small = false, bool Wet = false, bool NearLight = false, RenderImage? Image = null, bool Particles = false, bool Large = false, bool Engines = false,
         bool Lamps = false, bool LampShadows = false);
 
     private sealed record OpticalEffectTiming(string View, string Effect, int Width, int Height, double MedianMicroseconds,
@@ -50,7 +50,7 @@ public sealed partial class PresentationSmokeTests
             Assert.AreEqual("warp", report.RootElement.GetProperty("adapterKind").GetString());
             var timings = report.RootElement.GetProperty("timings").EnumerateArray().ToArray();
             // Five globe views include temporal layers; closed ice, lake, grain and cliffs add four rows.
-            Assert.HasCount(46 + 5 * 4 + 4, timings);
+            Assert.HasCount(49 + 5 * 4 + 4, timings);
             foreach (var timing in timings)
             {
                 var effect = timing.GetProperty("Effect").GetString()!;
@@ -113,6 +113,8 @@ public sealed partial class PresentationSmokeTests
             foreach (var effect in effects)
             {
                 run.Gpu.TemporalAntialiasingEnabledForTests = effect.Temporal;
+                await run.AwaitIdle();
+                run.Gpu.ScatterGroundForTests(effect.Scattered, effect.Small ? SmallRepeats(first["ground"]) : 0);
                 var drawn = await run.Draw(View(effect));
                 Assert.AreEqual(D3D12OpticalStatus.ReadyRasterForeground, drawn.Snapshot.OpticalStatus, effect.Name);
                 if (effect.Ground || effect.SunnyWater) first.Add(effect.Name, drawn.Pixels);
@@ -127,6 +129,8 @@ public sealed partial class PresentationSmokeTests
                 AssertGrainCoversTheImage(first["ground"], first["ground-textures"]);
                 AssertGrainCoversTheImage(first["ground-grain"], first["ground-textures"]);
                 AssertGrainCoversTheImage(first["ground-textures"], first["ground-textures-rock"]);
+                AssertGrainCoversTheImage(first["ground-textures"], first["ground-textures-scattered"]);
+                AssertGrainCoversTheImage(first["ground-textures-small"], first["ground-textures-small-scattered"]);
                 AssertGrainCoversTheImage(first["ground-grain"], first["ground-wet"]);
                 AssertGrainCoversTheImage(first["ground-textures"], first["ground-textures-wet"]);
                 AssertChanges(first["clouds-reduced-water-sun"], first["clouds-reduced-water-seabed"], "seabed light");
@@ -143,6 +147,8 @@ public sealed partial class PresentationSmokeTests
                 var index = frame % 2 == 0 ? step : effects.Length - 1 - step;
                 // Another effect ends the history. One frame more shows the cost of a running view.
                 run.Gpu.TemporalAntialiasingEnabledForTests = effects[index].Temporal;
+                await run.AwaitIdle();
+                run.Gpu.ScatterGroundForTests(effects[index].Scattered, effects[index].Small ? SmallRepeats(first["ground"]) : 0);
                 if (effects[index].KeepsHistory || effects[index].Temporal) await run.Draw(View(effects[index]));
                 var maps = run.Gpu.RecordedLampShadows;
                 var drawn = await run.Draw(View(effects[index]));
@@ -169,6 +175,15 @@ public sealed partial class PresentationSmokeTests
                 }
                 pool.Advance(RenderParticlePool.StepSeconds);
                 return pool.Capture(new(camera.Position.X, camera.Position.Y, camera.Position.Z))!;
+            }
+
+            // In the middle of the image a repeat covers 64 pixels. There the larger copy takes over, and both are read.
+            int SmallRepeats(OffscreenFrame ground)
+            {
+                var depth = ground.DepthAt(ground.Width / 2, ground.Height / 2);
+                var distance = down.NearPlane * down.FarPlane / (down.FarPlane - depth * (down.FarPlane - down.NearPlane));
+                var pixel = 2 * MathF.Tan(down.FieldOfView / 2) * distance / ground.Height;
+                return Math.Max(16, 16 * (int)MathF.Round(RenderScene.TerrainGrainPeriod / (64 * pixel) / 16));
             }
 
             VolumeCamera View(OpticalEffect effect) => Scene(effect) with { Image = effect.Image };
@@ -514,6 +529,9 @@ public sealed partial class PresentationSmokeTests
             new("ground-rock", air, Ground: true, Grain: true, Rock: true),
             new("ground-textures", air, Ground: true, Grain: true, Textures: true),
             new("ground-textures-rock", air, Ground: true, Grain: true, Rock: true, Textures: true),
+            new("ground-textures-scattered", air, Ground: true, Grain: true, Textures: true, Scattered: true),
+            new("ground-textures-small", air, Ground: true, Grain: true, Textures: true, Small: true),
+            new("ground-textures-small-scattered", air, Ground: true, Grain: true, Textures: true, Scattered: true, Small: true),
             new("ground-occlusion", air, Ground: true, Occlusion: true),
             new("ground-near-light", air, Ground: true, NearLight: true),
             new("ground-temporal", air with { Optical = air.Optical!.Value with { ClearDepthIsSky = true } }, Ground: true, Temporal: true),
