@@ -37,9 +37,7 @@ internal sealed unsafe partial class GpuDevice
         {
             if (_waterMapped == null)
             {
-                _waterRoot = CreateWaterRoot();
-                _waterDepthPipeline = CreateWaterPipeline("WaterDepth.ps.dxil", DXGI_FORMAT.DXGI_FORMAT_UNKNOWN);
-                _underwaterPipeline = CreateWaterPipeline("Underwater.ps.dxil", SceneColorFormat);
+                PrepareWaterPipelines();
                 _waterConstants = CreateResource(_device, D3D12_HEAP_TYPE.D3D12_HEAP_TYPE_UPLOAD,
                     Buffer((ulong)((_frames.Length * WaterSurfaces + 1) * WaterConstantStride)), D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_GENERIC_READ);
                 ObserveResource(_waterConstants, D3D12ResourceOwner.SceneColor);
@@ -51,11 +49,16 @@ internal sealed unsafe partial class GpuDevice
             var shader = water.Simple ? "WaterSimple.ps.dxil" : "Water.ps.dxil";
             ref var pipeline = ref WaterPipeline(water.Simple, optical: false);
             if (pipeline == null)
-                pipeline = CreateWaterPipeline(shader, SceneColorFormat);
+                pipeline = ShareWaterPipeline(water.Simple ? D3D12DeviceSession.AtlasPipelineSet.SimpleWaterColor
+                    : D3D12DeviceSession.AtlasPipelineSet.WaterColor, shader, SceneColorFormat);
             // Clouds in front of terrain keep the world in a target of their own until the composite.
-            ref var opticalPipeline = ref WaterPipeline(water.Simple, optical: true);
-            if (_recordingVolumeForeground && opticalPipeline == null)
-                opticalPipeline = CreateWaterPipeline(shader, OpticalSceneFormat);
+            if (_recordingVolumeForeground)
+            {
+                ref var opticalPipeline = ref WaterPipeline(water.Simple, optical: true);
+                if (opticalPipeline == null)
+                    opticalPipeline = ShareWaterPipeline(water.Simple ? D3D12DeviceSession.AtlasPipelineSet.SimpleWaterOptical
+                        : D3D12DeviceSession.AtlasPipelineSet.WaterOptical, shader, OpticalSceneFormat);
+            }
             if (_recordingVolumeForeground && _waterCopyPipeline == null)
                 _waterCopyPipeline = CreateWaterPipeline("WaterCopy.ps.dxil", SceneColorFormat, blends: false);
         }
@@ -70,6 +73,34 @@ internal sealed unsafe partial class GpuDevice
         }
         return water.Eye.LengthSquared >= water.RadiusMeters * water.RadiusMeters && WaterSurface.FindFlooded(water) < 0
             ? WaterView.Surface : WaterView.Underwater;
+    }
+
+    // A failure leaves what exists to the caller.
+    private void PrepareWaterPipelines()
+    {
+        Span<nint> objects = stackalloc nint[3];
+        if (_session?.TryAcquireAtlasPipelines(_device, D3D12DeviceSession.AtlasPipelineSet.Water, objects) == true)
+        {
+            _waterRoot = (ID3D12RootSignature*)objects[0];
+            _waterDepthPipeline = (ID3D12PipelineState*)objects[1];
+            _underwaterPipeline = (ID3D12PipelineState*)objects[2];
+            return;
+        }
+        _waterRoot = CreateWaterRoot();
+        _waterDepthPipeline = CreateWaterPipeline("WaterDepth.ps.dxil", DXGI_FORMAT.DXGI_FORMAT_UNKNOWN);
+        _underwaterPipeline = CreateWaterPipeline("Underwater.ps.dxil", SceneColorFormat);
+        _session?.RetainAtlasPipelines(_device, D3D12DeviceSession.AtlasPipelineSet.Water,
+            [(nint)_waterRoot, (nint)_waterDepthPipeline, (nint)_underwaterPipeline]);
+    }
+
+    private ID3D12PipelineState* ShareWaterPipeline(D3D12DeviceSession.AtlasPipelineSet set, string shader, DXGI_FORMAT format)
+    {
+        var pipeline = AcquirePipeline(_session, _device, set);
+        if (pipeline != null)
+            return pipeline;
+        pipeline = CreateWaterPipeline(shader, format);
+        _session?.RetainAtlasPipelines(_device, set, [(nint)pipeline]);
+        return pipeline;
     }
 
     private ref ID3D12PipelineState* WaterPipeline(bool simple, bool optical)
@@ -149,6 +180,7 @@ internal sealed unsafe partial class GpuDevice
     {
         ObserveUse(_depth);
         BindFrameRaster(commands, target);
+        BindTemporalOffset(commands, target);
         commands->OMSetRenderTargets(1, &rtv, false, null);
         RecordTransition(commands, _depth, D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_DEPTH_WRITE,
             D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
@@ -169,6 +201,7 @@ internal sealed unsafe partial class GpuDevice
     {
         ObserveUse(_depth);
         BindFrameRaster(commands, target);
+        BindTemporalOffset(commands, target);
         var dsv = _depthHeap->GetCPUDescriptorHandleForHeapStart();
         commands->OMSetRenderTargets(0, null, false, &dsv);
         BindWater(commands, _waterDepthPipeline);

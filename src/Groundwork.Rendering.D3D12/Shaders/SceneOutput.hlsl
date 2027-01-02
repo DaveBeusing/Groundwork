@@ -5,8 +5,19 @@ cbuffer SceneOutputConstants : register(b0)
     float Exposure;
     uint SmoothEdges;
     float2 Scale; // scene pixels per output pixel
+#ifdef IMAGE_EFFECTS
+    float GlowShare;
+    float DitherScale;
+    uint Adapts;
+#endif
 };
 Texture2D<float4> SceneColor : register(t0);
+#ifdef IMAGE_EFFECTS
+Texture2D<float4> GlowColor : register(t1);
+ByteAddressBuffer AdaptedExposure : register(t2);
+static float3 Glow;
+static float FrameExposure;
+#endif
 SamplerState LinearClamp : register(s0);
 
 struct SceneOutputVertex
@@ -39,7 +50,11 @@ float3 ToneMap(float3 color)
 float3 Encode(float3 color)
 {
     // max(NaN, 0) is zero in HLSL.
+#ifdef IMAGE_EFFECTS
+    color = ToneMap(min(max(lerp(min(max(color, 0), 65504), Glow, GlowShare) * FrameExposure, 0), 65504));
+#else
     color = ToneMap(min(max(color * Exposure, 0), 65504));
+#endif
     float3 curve = 1.055 * pow(max(color, 0.0031308), 1 / 2.4) - 0.055;
     return lerp(curve, color * 12.92, step(color, 0.0031308));
 }
@@ -145,3 +160,19 @@ float4 SceneOutputPS(SceneOutputVertex input) : SV_Target
     float wideLuma = Luma(wide);
     return float4(wideLuma < low || wideLuma > high ? inner : wide, alpha);
 }
+
+#ifdef IMAGE_EFFECTS
+// The steps of RenderImage around the same pass. ImageEffects.cs is the twin.
+float4 SceneOutputImagePS(SceneOutputVertex input) : SV_Target
+{
+    Glow = 0;
+    [branch] if (GlowShare > 0)
+        Glow = GlowColor.SampleLevel(LinearClamp, input.Position.xy * Scale * InverseExtent, 0).rgb;
+    FrameExposure = Adapts != 0 ? asfloat(AdaptedExposure.Load(4)) : Exposure;
+    float4 color = SceneOutputPS(input);
+    // Less than half a step to either side, so values on a step stay there. Each channel gets noise of its own.
+    float3 noise = frac(52.9829189 * frac(dot(floor(input.Position.xy), float2(0.06711056, 0.00583715)) + float3(0, 0.37, 0.71)));
+    color.rgb = saturate(color.rgb + (noise - 0.5) * DitherScale);
+    return color;
+}
+#endif

@@ -14,7 +14,7 @@ public readonly record struct PlanetDistantPlace(PlanetVector PositionMeters, Ve
 
 /// <summary>What a host shows at one place of the distant ground.</summary>
 /// <param name="Color">Packed RGBA8 with red in the low byte, as in the color policy of the renderer. The top byte is the strength of
-/// the fine structure.</param>
+/// the fine structure. In frames with ground textures it names two kinds of ground instead, and 255 names none.</param>
 /// <param name="RiseMeters">The ground is drawn this much higher, from 0 to <see cref="PlanetDistantTerrain.MaximumRiseCells"/>
 /// cells. Keep ground below the sea at 0: deep ground is left out there, and its open edge could stand out of the water.</param>
 public readonly record struct PlanetDistantSurface(uint Color, float RiseMeters);

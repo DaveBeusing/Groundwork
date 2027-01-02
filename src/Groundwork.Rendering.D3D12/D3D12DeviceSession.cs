@@ -1,3 +1,4 @@
+using Groundwork.Rendering.Textures;
 using TerraFX.Interop.DirectX;
 
 namespace Groundwork.Rendering.D3D12;
@@ -36,6 +37,8 @@ public sealed unsafe class D3D12DeviceSession : IDisposable
     // The linear image behind the last present of an orbital renderer, until the next renderer draws its interface over it.
     private ID3D12Resource* _orbitalSceneImage;
     private D3D12SceneColorOutput? _orbitalSceneOutput;
+    // Its edges are already smooth, so the edge filter must not run over it again.
+    private bool _orbitalSceneSmoothed;
     private ulong _orbitalSceneStamp;
 
     public D3D12DeviceSession(D3D12DiagnosticsOptions diagnostics = default, bool useWarp = false)
@@ -53,6 +56,8 @@ public sealed unsafe class D3D12DeviceSession : IDisposable
 
     internal D3D12DiagnosticsOptions Diagnostics { get; }
     internal bool UseWarp { get; }
+    /// <summary>The set behind the retained ground textures.</summary>
+    internal GroundTextureSet? RetainedGroundTextures { get; set; }
 
     /// <summary>Opaque identity used to correlate this session's handoff and terminal reports.</summary>
     public Guid RetentionIdentity
@@ -135,6 +140,27 @@ public sealed unsafe class D3D12DeviceSession : IDisposable
         VolumeOptical,
         CloudNoise,
         UserInterface,
+        GroundTextures,
+        Water,
+        WaterOptical,
+        WaterColor,
+        SimpleWaterColor,
+        SimpleWaterOptical,
+        Rain,
+        Snow,
+        PropShadow,
+        PropShadowFade,
+        PropShadowMask,
+        Terrain,
+        TerrainShadow,
+        Props,
+        PropFade,
+        Occlusion,
+        OcclusionOptical,
+        PropReceiver,
+        PropReceiverFade,
+        NearLight,
+        NearLightOptical,
         Count,
     }
 
@@ -280,18 +306,25 @@ public sealed unsafe class D3D12DeviceSession : IDisposable
                     AtlasPipelineSet.PrefilterGraphicsRoot or AtlasPipelineSet.DirectSunlit or
                     AtlasPipelineSet.TemporalForegroundClouds or AtlasPipelineSet.VolumeForeground or
                     AtlasPipelineSet.SceneColorSky or AtlasPipelineSet.SceneOutput or
-                    AtlasPipelineSet.VolumeOptical or AtlasPipelineSet.CloudNoise or AtlasPipelineSet.UserInterface => 1,
+                    AtlasPipelineSet.VolumeOptical or AtlasPipelineSet.CloudNoise or AtlasPipelineSet.UserInterface or
+                    AtlasPipelineSet.Water or AtlasPipelineSet.Rain or AtlasPipelineSet.PropShadow or
+                    AtlasPipelineSet.Terrain or AtlasPipelineSet.Props or AtlasPipelineSet.PropFade or
+                    AtlasPipelineSet.Occlusion or AtlasPipelineSet.PropReceiver or
+                    AtlasPipelineSet.NearLight => 1,
                 AtlasPipelineSet.MeshCorrection or AtlasPipelineSet.FusedShadow or AtlasPipelineSet.FusedAppearance or
                     AtlasPipelineSet.FusedAppearanceShadow or AtlasPipelineSet.FusedPbr or AtlasPipelineSet.FusedPbrShadow or
                     AtlasPipelineSet.ParallelChart or AtlasPipelineSet.AirOnlyChart or AtlasPipelineSet.PrefilterGraphics or
-                    AtlasPipelineSet.SingleDrawRates => 0,
+                    AtlasPipelineSet.SingleDrawRates or AtlasPipelineSet.WaterOptical or AtlasPipelineSet.Snow or
+                    AtlasPipelineSet.PropShadowFade or AtlasPipelineSet.PropShadowMask or AtlasPipelineSet.OcclusionOptical or
+                    AtlasPipelineSet.PropReceiverFade or AtlasPipelineSet.WaterColor or AtlasPipelineSet.SimpleWaterColor or
+                    AtlasPipelineSet.SimpleWaterOptical or AtlasPipelineSet.NearLightOptical => 0,
                 _ => 2,
             };
             for (var i = 0; i < objects.Length; i++)
             {
                 if (!namedObjects.Add(objects[i]))
                     continue;
-                var kind = i < rootCount ? D3D12_MESSAGE_ID.D3D12_MESSAGE_ID_LIVE_ROOTSIGNATURE
+                var kind = role == AtlasPipelineSet.GroundTextures ? D3D12_MESSAGE_ID.D3D12_MESSAGE_ID_LIVE_RESOURCE : i < rootCount ? D3D12_MESSAGE_ID.D3D12_MESSAGE_ID_LIVE_ROOTSIGNATURE
                     : D3D12_MESSAGE_ID.D3D12_MESSAGE_ID_LIVE_PIPELINESTATE;
                 var name = $"|Groundwork retained Preview {_previewDebugIdentity:N}:Atlas:{role}:{i}|";
                 fixed (char* value = name)
@@ -379,21 +412,23 @@ public sealed unsafe class D3D12DeviceSession : IDisposable
     }
 
     /// <summary>Takes ownership of the image that the window shows. The caller has settled all work on it.</summary>
-    internal bool TryParkOrbitalSceneImage(ID3D12Device* device, ID3D12Resource* image, D3D12SceneColorOutput output)
+    internal bool TryParkOrbitalSceneImage(ID3D12Device* device, ID3D12Resource* image, D3D12SceneColorOutput output, bool smoothed)
     {
         lock (_gate)
         {
             if (_disposed || !_attached || device == null || device != _device || image == null || _orbitalSceneImage != null)
                 return false;
-            (_orbitalSceneOutput, _orbitalSceneStamp) = (output, _attachmentStamp);
+            (_orbitalSceneOutput, _orbitalSceneSmoothed, _orbitalSceneStamp) = (output, smoothed, _attachmentStamp);
             _orbitalSceneImage = image;
             return true;
         }
     }
 
     /// <summary>Moves the image to the next renderer. Null if it has another size or would be shown in another way.</summary>
-    internal ID3D12Resource* TakeOrbitalSceneImage(ID3D12Device* device, int width, int height, D3D12SceneColorOutput output)
+    internal ID3D12Resource* TakeOrbitalSceneImage(ID3D12Device* device, int width, int height, D3D12SceneColorOutput output,
+        out bool smoothed)
     {
+        smoothed = false;
         lock (_gate)
         {
             if (_orbitalSceneImage == null || _disposed || !_attached || device != _device)
@@ -405,6 +440,7 @@ public sealed unsafe class D3D12DeviceSession : IDisposable
                 return null;
             }
             var image = _orbitalSceneImage;
+            smoothed = _orbitalSceneSmoothed;
             _orbitalSceneImage = null;
             ReleaseOrbitalSceneImage();
             return image;
@@ -416,7 +452,7 @@ public sealed unsafe class D3D12DeviceSession : IDisposable
         GpuNative.Release(_orbitalSceneImage);
         if (_previewDebugNames is { } names)
             names[(int)PreviewRole.SceneImage] = null;
-        (_orbitalSceneOutput, _orbitalSceneStamp) = (null, 0);
+        (_orbitalSceneOutput, _orbitalSceneSmoothed, _orbitalSceneStamp) = (null, false, 0);
         _orbitalSceneImage = null;
     }
 
@@ -487,7 +523,7 @@ public sealed unsafe class D3D12DeviceSession : IDisposable
         }
     }
 
-    // Only complete immutable sets are retained here. Target textures,
+    // Only complete immutable sets are retained here, including the two ground resources. Target textures,
     // descriptor heaps, rate images, and command/queue state stay owner-local.
     internal bool TryAcquireAtlasPipelines(ID3D12Device* device, AtlasPipelineSet set, Span<nint> destination)
     {

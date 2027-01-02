@@ -4,7 +4,7 @@
 struct FlatTerrainVertex
 {
     VertexOutput Terrain;
-    nointerpolation uint Background : TEXCOORD2;
+    nointerpolation uint Background : TEXCOORD5;
 };
 
 FlatTerrainVertex TerrainFlatVS(float3 position : POSITION, float4 color : COLOR, uint normal : NORMAL,
