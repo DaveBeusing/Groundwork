@@ -318,6 +318,8 @@ public sealed partial class PresentationSmokeTests
             last = particles.Step;
             var (parts, drawn, used) = gpu.ReadParticlesForTests();
             Assert.AreEqual(anchor, used);
+            // The blocks without a burst keep what the first frame cleared.
+            if (frame == 1) Assert.AreEqual(default, parts[^1]);
             var order = new List<(uint Group, Vector3 Place)>();
             foreach (var block in particles.Live.Blocks)
             {
