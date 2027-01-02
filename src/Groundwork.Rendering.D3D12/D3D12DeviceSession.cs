@@ -1,3 +1,4 @@
+using Groundwork.Rendering.Textures;
 using TerraFX.Interop.DirectX;
 
 namespace Groundwork.Rendering.D3D12;
@@ -53,6 +54,8 @@ public sealed unsafe class D3D12DeviceSession : IDisposable
 
     internal D3D12DiagnosticsOptions Diagnostics { get; }
     internal bool UseWarp { get; }
+    /// <summary>The set behind the retained ground textures.</summary>
+    internal GroundTextureSet? RetainedGroundTextures { get; set; }
 
     /// <summary>Opaque identity used to correlate this session's handoff and terminal reports.</summary>
     public Guid RetentionIdentity
@@ -135,6 +138,24 @@ public sealed unsafe class D3D12DeviceSession : IDisposable
         VolumeOptical,
         CloudNoise,
         UserInterface,
+        GroundTextures,
+        Water,
+        WaterOptical,
+        Rain,
+        Snow,
+        PropShadow,
+        PropShadowFade,
+        PropShadowMask,
+        Terrain,
+        TerrainShadow,
+        Props,
+        PropFade,
+        Occlusion,
+        OcclusionOptical,
+        PropReceiver,
+        PropReceiverFade,
+        NearLight,
+        NearLightOptical,
         Count,
     }
 
@@ -280,18 +301,24 @@ public sealed unsafe class D3D12DeviceSession : IDisposable
                     AtlasPipelineSet.PrefilterGraphicsRoot or AtlasPipelineSet.DirectSunlit or
                     AtlasPipelineSet.TemporalForegroundClouds or AtlasPipelineSet.VolumeForeground or
                     AtlasPipelineSet.SceneColorSky or AtlasPipelineSet.SceneOutput or
-                    AtlasPipelineSet.VolumeOptical or AtlasPipelineSet.CloudNoise or AtlasPipelineSet.UserInterface => 1,
+                    AtlasPipelineSet.VolumeOptical or AtlasPipelineSet.CloudNoise or AtlasPipelineSet.UserInterface or
+                    AtlasPipelineSet.Water or AtlasPipelineSet.Rain or AtlasPipelineSet.PropShadow or
+                    AtlasPipelineSet.Terrain or AtlasPipelineSet.Props or AtlasPipelineSet.PropFade or
+                    AtlasPipelineSet.Occlusion or AtlasPipelineSet.PropReceiver or
+                    AtlasPipelineSet.NearLight => 1,
                 AtlasPipelineSet.MeshCorrection or AtlasPipelineSet.FusedShadow or AtlasPipelineSet.FusedAppearance or
                     AtlasPipelineSet.FusedAppearanceShadow or AtlasPipelineSet.FusedPbr or AtlasPipelineSet.FusedPbrShadow or
                     AtlasPipelineSet.ParallelChart or AtlasPipelineSet.AirOnlyChart or AtlasPipelineSet.PrefilterGraphics or
-                    AtlasPipelineSet.SingleDrawRates => 0,
+                    AtlasPipelineSet.SingleDrawRates or AtlasPipelineSet.WaterOptical or AtlasPipelineSet.Snow or
+                    AtlasPipelineSet.PropShadowFade or AtlasPipelineSet.PropShadowMask or AtlasPipelineSet.OcclusionOptical or
+                    AtlasPipelineSet.PropReceiverFade or AtlasPipelineSet.NearLightOptical => 0,
                 _ => 2,
             };
             for (var i = 0; i < objects.Length; i++)
             {
                 if (!namedObjects.Add(objects[i]))
                     continue;
-                var kind = i < rootCount ? D3D12_MESSAGE_ID.D3D12_MESSAGE_ID_LIVE_ROOTSIGNATURE
+                var kind = role == AtlasPipelineSet.GroundTextures ? D3D12_MESSAGE_ID.D3D12_MESSAGE_ID_LIVE_RESOURCE : i < rootCount ? D3D12_MESSAGE_ID.D3D12_MESSAGE_ID_LIVE_ROOTSIGNATURE
                     : D3D12_MESSAGE_ID.D3D12_MESSAGE_ID_LIVE_PIPELINESTATE;
                 var name = $"|Groundwork retained Preview {_previewDebugIdentity:N}:Atlas:{role}:{i}|";
                 fixed (char* value = name)
@@ -487,7 +514,7 @@ public sealed unsafe class D3D12DeviceSession : IDisposable
         }
     }
 
-    // Only complete immutable sets are retained here. Target textures,
+    // Only complete immutable sets are retained here, including the two ground resources. Target textures,
     // descriptor heaps, rate images, and command/queue state stay owner-local.
     internal bool TryAcquireAtlasPipelines(ID3D12Device* device, AtlasPipelineSet set, Span<nint> destination)
     {

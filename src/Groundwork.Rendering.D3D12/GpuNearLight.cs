@@ -34,14 +34,16 @@ internal sealed unsafe partial class GpuDevice
         try
         {
             Check(NearLightFailureForTests?.Invoke() ?? 0, "Prepare near light");
-            if (_nearLightRoot == null)
-                _nearLightRoot = CreateNearLightRoot();
-            if (_nearLightPipeline == null)
-                _nearLightPipeline = CreateOcclusionPipeline(_nearLightRoot, "NearLight.ps.dxil", SceneColorFormat, multiplies: false);
             if (_nearLightApplyPipeline == null)
-                _nearLightApplyPipeline = CreateOcclusionPipeline(_nearLightRoot, "NearLightApply.ps.dxil", SceneColorFormat, multiplies: true);
+                PrepareNearLightPipelines();
             if (_recordingVolumeForeground && _nearLightOpticalPipeline == null)
+                _nearLightOpticalPipeline = AcquirePipeline(_session, _device, D3D12DeviceSession.AtlasPipelineSet.NearLightOptical);
+            if (_recordingVolumeForeground && _nearLightOpticalPipeline == null)
+            {
                 _nearLightOpticalPipeline = CreateOcclusionPipeline(_nearLightRoot, "NearLightApply.ps.dxil", OpticalSceneFormat, multiplies: true);
+                _session?.RetainAtlasPipelines(_device, D3D12DeviceSession.AtlasPipelineSet.NearLightOptical,
+                    [(nint)_nearLightOpticalPipeline]);
+            }
             if (_nearLight == null)
                 CreateNearLightTarget();
             WriteNearLightView(target.Buffer, ref _nearLightScene, NearLightSceneView, SceneColorFormat);
@@ -57,6 +59,23 @@ internal sealed unsafe partial class GpuDevice
             _nearLightUnavailable = true;
             return false;
         }
+    }
+
+    private void PrepareNearLightPipelines()
+    {
+        Span<nint> objects = stackalloc nint[3];
+        if (_session?.TryAcquireAtlasPipelines(_device, D3D12DeviceSession.AtlasPipelineSet.NearLight, objects) == true)
+        {
+            _nearLightRoot = (ID3D12RootSignature*)objects[0];
+            _nearLightPipeline = (ID3D12PipelineState*)objects[1];
+            _nearLightApplyPipeline = (ID3D12PipelineState*)objects[2];
+            return;
+        }
+        _nearLightRoot = CreateNearLightRoot();
+        _nearLightPipeline = CreateOcclusionPipeline(_nearLightRoot, "NearLight.ps.dxil", SceneColorFormat, multiplies: false);
+        _nearLightApplyPipeline = CreateOcclusionPipeline(_nearLightRoot, "NearLightApply.ps.dxil", SceneColorFormat, multiplies: true);
+        _session?.RetainAtlasPipelines(_device, D3D12DeviceSession.AtlasPipelineSet.NearLight,
+            [(nint)_nearLightRoot, (nint)_nearLightPipeline, (nint)_nearLightApplyPipeline]);
     }
 
     private void CreateNearLightTarget()

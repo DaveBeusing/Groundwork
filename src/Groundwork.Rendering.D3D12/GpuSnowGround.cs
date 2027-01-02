@@ -8,7 +8,8 @@ namespace Groundwork.Rendering.D3D12;
 internal sealed unsafe partial class GpuDevice
 {
     private const uint SnowGroundDescriptorOffset = FirstTextureDescriptor + MaxTextureSlots;
-    private const uint SnowGroundDescriptorCount = SnowGroundDescriptorOffset + 3; // snow, then constants and map of the cloud shadow
+    // The snow constants, constants and map of the cloud shadow, the ground textures and their constants.
+    private const uint SnowGroundDescriptorCount = SnowGroundDescriptorOffset + 5;
     private const uint SnowGroundSceneSlots = 2;
     private const int SnowGroundConstantStride = 1280;
     private uint SnowGroundFirstDescriptor => FirstTextureDescriptor + MaxTextureSlots +
@@ -85,6 +86,8 @@ internal sealed unsafe partial class GpuDevice
         _device->CreateConstantBufferView(descriptor, destination);
         destination.ptr += increment;
         WriteCloudShadowDescriptors(scene, destination);
+        destination.ptr += 2 * increment;
+        WriteGroundDescriptors(destination, increment);
         BindSnowGroundTable(commands, rootIndex);
     }
 
