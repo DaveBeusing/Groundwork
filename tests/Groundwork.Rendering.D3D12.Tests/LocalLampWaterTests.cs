@@ -95,7 +95,8 @@ public sealed partial class PresentationSmokeTests
         var diagnostics = new ResourceDiagnostics();
         var scene = SceneOutputScene() with { Sunlight = LampNight, Fog = null };
         var edges = new float[RenderIce.Longitudes];
-        var water = SceneWater(.4) with { Ice = new(new(0, 1, 0), edges, edges, .1f) };
+        // Between the floes nothing of the wall may show, because the lamp lights its other side.
+        var water = SceneWater(.4) with { Extinction = new(100), Ice = new(new(0, 1, 0), edges, edges, .1f) };
         // The wall stands four metres away, 3.2 m wide and one metre high on both sides of the eye.
         var lamp = new RenderLamp(new(1.2f, .3f, -5), new(2, 1.5f, 1), 12);
         using var gpu = SceneOutputDevice(new(1, SmoothEdges: false), diagnostics);
@@ -126,7 +127,7 @@ public sealed partial class PresentationSmokeTests
             else shade++;
         }
         Console.WriteLine($"LAMP SHADOWS ON WATER: lit={lit}; dark={shade}");
-        Assert.IsGreaterThan(200, lit);
+        Assert.IsGreaterThan(100, lit);
         Assert.IsGreaterThan(2000, shade);
         // Without the shadow the frame after it reads the empty atlas again.
         AssertSameImage(open, Render([lamp]));
