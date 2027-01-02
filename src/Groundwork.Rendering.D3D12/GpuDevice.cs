@@ -376,6 +376,7 @@ internal sealed unsafe partial class GpuDevice : IDisposable
         var water = PrepareWater(frame);
         _recordingCloudShadow = PrepareCloudShadow(frame);
         PreparePropWind(frame.Scene);
+        PrepareImageEffects(sceneTarget, frame);
         if (frame.Scene is { } propShadowScene)
         {
             shadowCpu = BeginShadowCpuScope();
@@ -402,7 +403,8 @@ internal sealed unsafe partial class GpuDevice : IDisposable
             CompositeOwnsOpaque: CompositeOwnsOpaque,
             PropShadows: shadows.Props is not null,
             PropsReceiveShadows: hasProps && shadows.Constants.Enabled && ReceivesPropShadows(frame.Scene!.Value),
-            TemporalAntialiasing: PrepareTemporalAntialiasing(sceneTarget, frame, subsequent.HasValue), UserInterface: PrepareInterface(),
+            TemporalAntialiasing: PrepareTemporalAntialiasing(sceneTarget, frame, subsequent.HasValue), ImageExposure: RecordsImageExposure, ImageGlow: RecordsImageGlow,
+            UserInterface: PrepareInterface(),
             Lightning: PrepareLightning(frame),
             Smoke: PrepareSmoke(frame, sceneTarget),
             NearLight: _recordingNearLight);
@@ -585,6 +587,7 @@ internal sealed unsafe partial class GpuDevice : IDisposable
                             _nextFrame = (_nextFrame + 1) % _frames.Length;
                             PublishTemporalClouds();
                             PublishTemporalAntialiasing();
+                            PublishImageEffects();
                             PublishCloudNoise();
                             PublishSmoke();
                             var recordedProps = _propAdmissionPrepared && _propReportReady && _propFrameStream == reusableColor?.Props?.Stream;

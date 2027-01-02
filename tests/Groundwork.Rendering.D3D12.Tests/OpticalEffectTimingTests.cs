@@ -9,14 +9,14 @@ public sealed partial class PresentationSmokeTests
     private static readonly JsonSerializerOptions OpticalTimingJson = new() { WriteIndented = true };
 
     private sealed record OpticalEffect(string Name, RenderSky Sky, bool KeepsHistory = false, float Rain = 0, float Snow = 0, bool Water = false,
-        bool Ground = false, bool Grain = false, bool Rock = false, bool Occlusion = false, bool Temporal = false, bool Shadow = false, Vector2? Smoke = null, int Smokes = 1, bool Textures = false, bool Lightning = false, bool Wet = false, bool NearLight = false);
+        bool Ground = false, bool Grain = false, bool Rock = false, bool Occlusion = false, bool Temporal = false, bool Shadow = false, Vector2? Smoke = null, int Smokes = 1, bool Textures = false, bool Lightning = false, bool Wet = false, bool NearLight = false, RenderImage? Image = null);
 
     private sealed record OpticalEffectTiming(string View, string Effect, int Width, int Height, double MedianMicroseconds,
         double P95Microseconds, double MedianAboveAirMicroseconds, double[] Microseconds, SkyGpuCloudPasses MedianCloudPasses,
         double MedianRainMicroseconds, double MedianWaterMicroseconds, double MedianTerrainMicroseconds,
         double MedianOcclusionMicroseconds, double MedianTemporalMicroseconds, double MedianCloudShadowMicroseconds,
         double MedianLightningMicroseconds,
-        double MedianSmokeMicroseconds);
+        double MedianSmokeMicroseconds, double MedianImageMicroseconds);
 
     [TestMethod, TestCategory("WindowsDesktopSmoke")]
     public async Task OpticalEffectGpuTimings()
@@ -45,7 +45,7 @@ public sealed partial class PresentationSmokeTests
             Assert.AreEqual("warp", report.RootElement.GetProperty("adapterKind").GetString());
             var timings = report.RootElement.GetProperty("timings").EnumerateArray().ToArray();
             // Five globe views include temporal layers; closed ice, lake, grain and cliffs add four rows.
-            Assert.HasCount(34 + 5 * 4 + 4, timings);
+            Assert.HasCount(37 + 5 * 4 + 4, timings);
             foreach (var timing in timings)
             {
                 var effect = timing.GetProperty("Effect").GetString()!;
@@ -67,6 +67,7 @@ public sealed partial class PresentationSmokeTests
                 Assert.AreEqual(effect is "ground-occlusion" or "ground-near-light", timing.GetProperty("MedianOcclusionMicroseconds").GetDouble() > 0, effect);
                 Assert.AreEqual(effect == "ground-temporal", timing.GetProperty("MedianTemporalMicroseconds").GetDouble() > 0, effect);
                 Assert.IsGreaterThan(0, timing.GetProperty("MedianTerrainMicroseconds").GetDouble(), effect);
+                Assert.IsGreaterThan(0, timing.GetProperty("MedianImageMicroseconds").GetDouble(), effect);
                 if (layered) Assert.AreEqual(timing.GetProperty("MedianMicroseconds").GetDouble(), passes.NoiseMicroseconds +
                     passes.TraceMicroseconds + passes.ResolveMicroseconds + passes.CompositeMicroseconds, .01, effect);
             }
@@ -134,7 +135,9 @@ public sealed partial class PresentationSmokeTests
             if (!warp) Assert.AreEqual((width, height), size, "The measurement needs the full client area.");
             AddTimings(night ? "world-night" : "world-day", effects.Select(effect => effect.Name).ToArray(), samples, size);
 
-            VolumeCamera View(OpticalEffect effect) => effect.Ground
+            VolumeCamera View(OpticalEffect effect) => Scene(effect) with { Image = effect.Image };
+
+            VolumeCamera Scene(OpticalEffect effect) => effect.Ground
                 ? down with { TerrainGrain = effect.Grain, TerrainRock = effect.Rock, GroundTextures = effect.Textures, AmbientOcclusion = effect.Occlusion ? FullOcclusion : null,
                     NearLight = effect.NearLight ? FullNearLight : null, CloudShadows = effect.Shadow ? new(1) : null,
                     Rain = effect.Wet ? NaturalRain(down, 0) with { GroundWet = 1 } : null,
@@ -207,7 +210,7 @@ public sealed partial class PresentationSmokeTests
             frames,
             debugLayerAndDred = warp,
             stableClock,
-            scope = "OpticalComposite pass, Rain pass, Lightning pass, Smoke pass, water passes, ambient occlusion passes, temporal anti-aliasing passes and last terrain pass, GPU timestamps",
+            scope = "OpticalComposite pass, Rain pass, Lightning pass, Smoke pass, water passes, ambient occlusion passes, temporal anti-aliasing passes, output pass with its image steps and last terrain pass, GPU timestamps",
             timings,
         }, OpticalTimingJson));
 
@@ -232,7 +235,8 @@ public sealed partial class PresentationSmokeTests
                     Percentile(samples[index], .5, value => value.TemporalMicroseconds),
                     Percentile(samples[index], .5, value => value.CloudShadowMicroseconds),
                     Percentile(samples[index], .5, value => value.LightningMicroseconds),
-                    Percentile(samples[index], .5, value => value.SmokeMicroseconds)));
+                    Percentile(samples[index], .5, value => value.SmokeMicroseconds),
+                    Percentile(samples[index], .5, value => value.ImageMicroseconds)));
                 Console.WriteLine($"OPTICAL EFFECT {view} {names[index]}: {size.Width}x{size.Height}; median={median:0.0} us; " +
                     $"p95={p95:0.0} us; aboveAir={above:0.0} us; frames={samples[index].Count}");
             }
@@ -360,6 +364,10 @@ public sealed partial class PresentationSmokeTests
         return
         [
             new("air", air),
+            // The image time of these rows minus that of the first one is the cost of each step.
+            new("image-exposure", air, Image: new() { AutoExposure = new(0) }),
+            new("image-glow", air, Image: new() { Glow = .05f }),
+            new("image", air, Image: new() { AutoExposure = new(0), Glow = .05f, Dither = true }),
             new("clouds", clouds),
             new("clouds-reduced", WithReducedClouds(clouds)),
             new("clouds-reduced-water", WithReducedClouds(clouds), Water: true),

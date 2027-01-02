@@ -129,6 +129,7 @@ public sealed class VolumeOpticalRasterObservationTests
         const int sceneOutputPassSlots = 1;
         const int rainPassSlots = 1;
         const int waterPassSlots = 5;
+        const int imagePassSlots = 2;
         const int occlusionPassSlots = 3;
         const int temporalPassSlots = 2;
         const int interfacePassSlots = 1;
@@ -137,9 +138,9 @@ public sealed class VolumeOpticalRasterObservationTests
         var passObservationBytes = Unsafe.SizeOf<D3D12PassObservation>();
         Assert.AreEqual(8, passObservationBytes);
         var actualPassSlots = Unsafe.SizeOf<D3D12ResourceSnapshot.PassObservations>() / passObservationBytes;
-        Assert.AreEqual(33, actualPassSlots);
+        Assert.AreEqual(35, actualPassSlots);
         Assert.AreEqual(D3D12ResourceSnapshot.PassObservations.Length, actualPassSlots);
-        Assert.AreEqual(baselinePassSlots + foregroundReplayPassSlots + sceneOutputPassSlots + rainPassSlots + waterPassSlots + occlusionPassSlots + temporalPassSlots + interfacePassSlots + lightningPassSlots + smokePassSlots, actualPassSlots);
+        Assert.AreEqual(baselinePassSlots + foregroundReplayPassSlots + sceneOutputPassSlots + rainPassSlots + waterPassSlots + occlusionPassSlots + temporalPassSlots + interfacePassSlots + lightningPassSlots + smokePassSlots + imagePassSlots, actualPassSlots);
         var foregroundReplaySnapshotBytes = foregroundReplayPassSlots * passObservationBytes;
         Assert.AreEqual(24, foregroundReplaySnapshotBytes);
         // The optional scene output owns one pass slot and one resource owner balance.
@@ -157,6 +158,9 @@ public sealed class VolumeOpticalRasterObservationTests
         // Temporal anti-aliasing has one pass for the result and one for the copy.
         var temporalSnapshotBytes = temporalPassSlots * passObservationBytes;
         Assert.AreEqual(16, temporalSnapshotBytes);
+        // The exposure and the glow also keep their resources in the balance of the scene output.
+        var imageSnapshotBytes = imagePassSlots * passObservationBytes;
+        Assert.AreEqual(16, imageSnapshotBytes);
         // The user interface owns one pass slot and one resource owner balance.
         var interfaceSnapshotBytes = interfacePassSlots * passObservationBytes + Unsafe.SizeOf<D3D12ResourceBalance>();
         Assert.AreEqual(56, interfaceSnapshotBytes);
@@ -171,7 +175,7 @@ public sealed class VolumeOpticalRasterObservationTests
         Assert.IsFalse(RuntimeHelpers.IsReferenceOrContainsReferences<D3D12MeshUploadObservation>());
         const int meshUploadSnapshotCopies = 2; // ResourceDiagnostics state and published values.
         Assert.AreEqual(64, meshUploadSnapshotCopies * meshUploadBytes);
-        Assert.AreEqual(baselineSnapshotBytes + observationBytes + foregroundReplaySnapshotBytes + sceneOutputSnapshotBytes + rainSnapshotBytes + waterSnapshotBytes + occlusionSnapshotBytes + temporalSnapshotBytes + interfaceSnapshotBytes + lightningSnapshotBytes + smokeSnapshotBytes + meshUploadBytes,
+        Assert.AreEqual(baselineSnapshotBytes + observationBytes + foregroundReplaySnapshotBytes + sceneOutputSnapshotBytes + rainSnapshotBytes + waterSnapshotBytes + occlusionSnapshotBytes + temporalSnapshotBytes + interfaceSnapshotBytes + lightningSnapshotBytes + smokeSnapshotBytes + imageSnapshotBytes + meshUploadBytes,
             snapshotBytes);
         Assert.AreEqual(typeof(D3D12VolumeOpticalRasterObservation),
             typeof(GpuDevice).GetField("_volumeOpticalRasterObservation", BindingFlags.Instance | BindingFlags.NonPublic)!.FieldType);
