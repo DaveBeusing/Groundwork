@@ -37,7 +37,8 @@ inputs and both numbers.
 **Bump light.** Plain GGX takes the lost slopes for bumps that hide each other, so rough ground seen at a flat view loses up
 to 28 % of its light. But the bumps of a normal map are in full light as long as they are drawn. Props can keep this light
 with `PbrMaterialDescriptor.KeepsBumpLight`. It is opt-in, needs a widened roughness map that is not packed, and works where
-props sample mips (`PropMipTailPreview`). Packed maps have no channel left for the second roughness. Without lost slopes, as
+props sample mips (`PropMipTailPreview`). The renderer refuses every other
+roughness map. Packed maps have no channel left for the second roughness. Without lost slopes, as
 in the full size, the shader takes its old path. `EvaluateBumpLight` in `DirectBrdf.hlsli` has three parts, and `BumpLight.cs`
 is its CPU reference:
 
@@ -56,7 +57,10 @@ Mean light over the whole sky against 256 samples of the full size, for a slant 
 | With bump light | 0.98 to 1.01 times | 0.98 to 1.03 times | 1.00 to 1.01 times |
 | Middle of the highlight | 0.95 to 1.08 times | 0.97 to 1.02 times | 0.99 to 1.07 times |
 
-**Limits.** One round lobe cannot repeat the shape of every highlight. The first table ends at a slant of 46 degrees, and
+**Limits.** One round lobe cannot repeat the shape of every highlight. At a slant of 77 degrees bump light is off by up to
+4.5 % on the fixtures, and up to 10 % too bright on dull rock with very strong bumps. Grooves and layers in one direction stay
+far from round: with slopes of 4 to 1 and a slant of 69 degrees the light is 0.71 to 1.25 times the right one, and 0.52 to
+0.97 times without bump light. So do not switch it on for strongly grooved maps without a look at them. The first table ends at a slant of 46 degrees, and
 without bump light a flatter view loses more. The reference knows no bumps that hide each other, as the drawn normal map does
 not either. The faint rim far from the middle can be too bright or too dark. Stretched footprints at a flat view count as
 round. Ground textures and the procedural grain have no highlight yet and need their own step, see [issue

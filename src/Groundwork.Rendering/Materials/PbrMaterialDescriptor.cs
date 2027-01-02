@@ -48,7 +48,7 @@ public sealed record PbrMaterialDescriptor
 
     /// <summary>Opt-in for props: the bumps that distant normals no longer show keep their light also at a flat view.</summary>
     /// <remarks>Needs a roughness map of <see cref="TextureCooker.WidenRoughness"/>, which is not packed, and a renderer that
-    /// samples mips of props. Otherwise it changes nothing.</remarks>
+    /// samples mips of props. The renderer refuses every other roughness map, and without mips nothing changes.</remarks>
     public bool KeepsBumpLight
     {
         get;

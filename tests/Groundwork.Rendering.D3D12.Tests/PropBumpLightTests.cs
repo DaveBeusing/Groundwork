@@ -17,26 +17,22 @@ public sealed partial class PresentationSmokeTests
     [DataRow(1.2f, 0.4f, 0.4f, 0f)]
     public void WarpPropMaterialBumpLightFollowsTheReference(float tilt, float roughness, float fine, float metallic)
     {
-        // Every level holds the same two values, so the picture does not depend on the mip.
-        var map = new byte[18 + 4 * 16];
-        (map[2], map[16], map[17]) = (2, 32, 0x28);
-        BinaryPrimitives.WriteUInt16LittleEndian(map.AsSpan(12), 4);
-        BinaryPrimitives.WriteUInt16LittleEndian(map.AsSpan(14), 4);
-        byte red = (byte)MathF.Round(roughness * 255), green = (byte)MathF.Round(fine * 255);
-        for (var index = 18; index < map.Length; index += 4)
-            (map[index], map[index + 1], map[index + 2], map[index + 3]) = (0, green, red, 255);
-        Assert.AreEqual(TextureCookError.None, TextureCooker.CookTga32(map, new(TextureColorSpace.Linear, TextureSemantic.Data, 3),
-            new(1024, 1024, 1024, 16, 5), out var texture));
+        // Slopes that take turns from texel to texel. From the second level on all texels are equal and have lost them.
+        var texture = WidenedChecker(MathF.Sqrt(MathF.Pow(roughness, 4) - MathF.Pow(fine, 4)), fine);
+        var level = texture.Mips[1].Offset;
+        byte red = texture.Payload[level], green = texture.Payload[level + 1];
+        Assert.AreEqual(roughness, red / 255f, 0.02f);
+        Assert.AreEqual(fine, green / 255f, 0.01f);
 
         var turn = Quaternion.CreateFromAxisAngle(Vector3.UnitY, tilt);
         var material = new PbrMaterialDescriptor(new(0.4f, 0.3f, 0.2f), metallic, 1, 1, Vector3.Zero, 1,
-            new(roughness: new(MaterialTextureSemantic.Roughness, texture!.AssetId)));
+            new(roughness: new(MaterialTextureSemantic.Roughness, texture.AssetId)));
         var normal = Vector3.Transform(Vector3.UnitZ, turn);
         int compared = 0, changed = 0;
         foreach (var keeps in new[] { false, true })
         {
             using var fixture = new PropUvFixture(warp: true, propMipTailPreview: true, rotation: turn);
-            fixture.Upload(fixture.Publish(material with { KeepsBumpLight = keeps })[0], texture, mipTail: true);
+            fixture.Upload(fixture.Publish(material with { KeepsBumpLight = keeps })[0], texture, sourceMip: 1, mipTail: true);
             var cut = fixture.Capture();
             _ = Draw(Vector3.UnitZ); // The first frame uploads the prop.
             foreach (var side in new[] { -0.9f, -0.3f, 0.3f, 0.9f })
@@ -71,5 +67,57 @@ public sealed partial class PresentationSmokeTests
             Assert.IsGreaterThan(20, changed);
         if (fine == roughness)
             Assert.AreEqual(0, changed);
+    }
+
+    internal static CookedTexture WidenedChecker(float slope, float fine)
+    {
+        var limits = new TextureLimits(2048, 1024, 1024, 16, 5);
+        var normal = Cook(TextureSemantic.Normal, (x, y) => Vector3.Normalize(new((x + y) % 2 == 0 ? slope : -slope, 0, 1)) * 0.5f + new Vector3(0.5f));
+        Assert.AreEqual(TextureCookError.None, TextureCooker.WidenRoughness(normal, Cook(TextureSemantic.Data, (_, _) => new(fine)), 1, 1, limits, out var widened));
+        return widened!;
+
+        CookedTexture Cook(TextureSemantic semantic, Func<int, int, Vector3> color)
+        {
+            var map = new byte[18 + 4 * 16];
+            (map[2], map[16], map[17]) = (2, 32, 0x28);
+            BinaryPrimitives.WriteUInt16LittleEndian(map.AsSpan(12), 4);
+            BinaryPrimitives.WriteUInt16LittleEndian(map.AsSpan(14), 4);
+            for (var index = 0; index < 16; index++)
+            {
+                var value = color(index % 4, index / 4) * 255 + new Vector3(0.5f);
+                (map[18 + 4 * index], map[19 + 4 * index], map[20 + 4 * index], map[21 + 4 * index]) = ((byte)value.Z, (byte)value.Y, (byte)value.X, 255);
+            }
+            Assert.AreEqual(TextureCookError.None, TextureCooker.CookTga32(map, new(TextureColorSpace.Linear, semantic, 3), limits, out var texture));
+            return texture!;
+        }
+    }
+}
+
+public sealed partial class PropMaterialPlanTests
+{
+    [TestMethod]
+    public void BumpLightTakesOnlyWidenedRoughness()
+    {
+        var widened = PresentationSmokeTests.WidenedChecker(0.3f, 0.3f);
+        var view = new D3D12TextureView(Guid.NewGuid(), new(1, 1, Groundwork.Voxels.PlanetLocalFrame.Create(default)), 1, 1);
+        var credit = new D3D12TextureReservation(16384, 16384, 16384, 65536, 65536);
+        var tga = new byte[18 + 4 * 16];
+        (tga[2], tga[16], tga[17], tga[12], tga[14]) = (2, 32, 0x28, 4, 4);
+        Assert.AreEqual(TextureCookError.None, TextureCooker.CookTga32(tga, new(TextureColorSpace.Linear, TextureSemantic.Data, 3),
+            new(1024, 1024, 1024, 16, 5), out var plain));
+        Assert.AreEqual(D3D12TextureResult.Accepted, Complete(plain!, false));
+        Assert.AreEqual(D3D12TextureResult.Invalid, Complete(plain!, true));
+        Assert.AreEqual(D3D12TextureResult.Accepted, Complete(widened, true));
+
+        D3D12TextureResult Complete(CookedTexture texture, bool keeps)
+        {
+            var stream = new D3D12TextureHandoff(new(8, 8, 16384, 16384, 16384, 512 * 1024, 1024 * 1024, 8));
+            var reference = new MaterialTextureReference(MaterialTextureSemantic.Roughness, texture.AssetId);
+            var target = new D3D12TextureTarget(D3D12TextureSlot.ForProp(3, reference.Semantic), 1, reference);
+            Assert.IsTrue(stream.PublishMaterials(view, new(1, []), new(1, [new(3, new(Vector3.One, 0, 1, 1, Vector3.Zero, 1,
+                new(roughness: reference)) { KeepsBumpLight = keeps })]), [target]));
+            Assert.AreEqual(D3D12TextureResult.Accepted, stream.TryRequest(view, target, credit, out var ticket));
+            return stream.TryComplete(ticket, texture);
+        }
     }
 }
