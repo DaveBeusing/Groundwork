@@ -34,6 +34,20 @@ passes the origin of the local frame modulo 256 m. A new render origin or a
 terrain edit does not move it. Two coarse layers of the grain noise hide the
 repeats. Geometry, depth, shadows and collision stay the same.
 
+**Scattered pieces.** `GroundTexture.Scattered` shows a kind in pieces on a grid of
+triangles with two corners for each repeat. A hash of the canonical corner gives each
+piece its own shift and turn, and slopes turn with it. The two strongest pieces
+blend in a narrow line that follows the height of the texture, so stones stay
+whole. The mix is scaled by the length of its shares and keeps its contrast. About
+half of the pixels need one sample instead of two. Where a repeat covers fewer
+than 16 pixels, the kind turns back into the plain texture, and below eight pixels it costs
+nothing. Use it for ground without a direction. Planks or combed sand would turn.
+
+On a patch of 64 m the likeness of ground one to four repeats apart falls from 1.00
+to below 0.02. Mean brightness changes by at most 0.6 % and contrast by at
+most 0.9 %, also when high texels are light. `ScatteredGroundReference` in the
+tests is the CPU reference. A kind that leaves the value off keeps its pixels.
+
 **Rock structure.** With `VolumeCamera.TerrainRock` the third kind also shows the
 beds, cracks and veins of the [terrain grain](terrain-grain.md). Their strength is
 its share, so gravel or soil on rock covers them. The other kinds ignore the
@@ -53,6 +67,7 @@ Such a session shows one set for its life and refuses another one.
 **Cost.** A pixel samples one or two projections, and twice as many where two
 kinds meet or where a larger copy takes over. The GPU time on the
 reference machine is not measured yet, so the option stays a preview.
+Scattered kinds have the proposed limit of 0.15 ms more with ground over the whole screen.
 `benchmarks/Measure-OpticalEffects.ps1` shows it as `terrainUs` of
 `ground-textures` minus `ground`. The foreground route draws the terrain twice,
 so a frame pays it twice.

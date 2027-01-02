@@ -7,6 +7,11 @@ static const uint GroundSteps = 16;
 static const float GroundPeriod = 256;
 // Height difference over which one texture gives way to the other where two kinds meet.
 static const float GroundSeam = 0.2;
+// Scattered textures show pieces on a grid of triangles with this many corners along one repeat.
+static const float GroundPieces = 2;
+// Difference of two weights at which their pieces change over, and how much the height of the texture moves that line.
+static const float GroundPieceSeam = 0.25;
+static const float GroundPieceRelief = 0.25;
 
 // Red and green hold the slope, blue the lightness, alpha the height.
 Texture2DArray<float4> GroundLayers : register(t1, space2);
@@ -15,7 +20,7 @@ cbuffer GroundSet : register(b0, space2)
 {
     // Change of each color channel at the full lightness, then the slope at the full red or green.
     float4 GroundTone[GroundKinds];
-    // Strength of the coarse structure, the repeats in one period, then how many times larger the far copy is.
+    // Strength of the coarse structure, the repeats in one period, how many times larger the far copy is, and one for scattered pieces.
     float4 GroundShape[GroundKinds];
     // Mean of slope and lightness that rounding left in the smallest mip.
     float4 GroundMean[GroundKinds];
@@ -48,8 +53,57 @@ float3 GroundSigned(float3 value)
     return (value * 255 - 128) / 127;
 }
 
+// The piece of a texture around one corner of the grid, with its own shift and turn. Slope in xy, lightness in z, height in w.
+float4 GroundPiece(uint kind, uint axis, float2 uv, float2 dx, float2 dy, float2 corner, float count)
+{
+    // The pattern repeats after one period, like the texture. Two rows shift by one corner.
+    float turns = floor(corner.y / count);
+    float2 own = float2(corner.x + turns * count * 0.5, corner.y - turns * count);
+    own.x -= count * floor(own.x / count);
+    float3 chance = TerrainGrainHash(uint3((uint2)own, kind + GroundKinds * axis));
+    float2 turn;
+    sincos(3.14159265 * chance.z, turn.y, turn.x);
+    float2x2 rotation = float2x2(turn.x, -turn.y, turn.y, turn.x);
+    float2 middle = float2(corner.x + 0.5 * corner.y, corner.y) / GroundPieces;
+    float4 texel = GroundLayers.SampleGrad(GroundSampler, float3(mul(rotation, uv - middle) + chance.xy, kind),
+        mul(rotation, dx), mul(rotation, dy));
+    float3 value = GroundSigned(texel.rgb) - GroundMean[kind].xyz;
+    return float4(mul(value.xy, rotation), value.z, texel.a);
+}
+
+// Two pieces at most. The line between them follows the height of the texture, so stones stay whole.
+float4 ScatterGround(uint kind, uint axis, float2 uv, float2 dx, float2 dy, float repeats)
+{
+    float count = GroundPieces * repeats;
+    float2 place = GroundPieces * uv;
+    place.x -= 0.5 * place.y;
+    float2 corner = floor(place);
+    float2 inside = place - corner;
+    float upper = inside.x + inside.y < 1 ? 0 : 1;
+    float3 weights = upper > 0 ? float3(inside.x + inside.y - 1, 1 - inside.y, 1 - inside.x) : float3(1 - inside.x - inside.y, inside.xy);
+    float2 corners[3] = { corner + upper, corner + float2(1, 0), corner + float2(0, 1) };
+    uint least = weights.x <= weights.y && weights.x <= weights.z ? 0 : weights.y <= weights.z ? 1 : 2;
+    uint first = least == 0 ? 1 : 0;
+    uint second = least == 2 ? 1 : 2;
+    // The third corner leaves both others, so its piece never appears at once.
+    float2 near = float2(weights[first], weights[second]) - weights[least];
+    float lead = (near.x - near.y) / max(near.x + near.y, 1e-6);
+
+    const float reach = GroundPieceSeam + GroundPieceRelief;
+    float4 one = 0, other = 0;
+    [branch] if (lead > -reach)
+        one = GroundPiece(kind, axis, uv, dx, dy, corners[first], count);
+    [branch] if (lead < reach)
+        other = GroundPiece(kind, axis, uv, dx, dy, corners[second], count);
+    [branch] if (abs(lead) >= reach)
+        return one + other;
+    float share = 0.5 + 0.5 * clamp((lead + (one.w - other.w) * GroundPieceRelief) / GroundPieceSeam, -1, 1);
+    // The mean is zero, so the length of both shares keeps the contrast. A plain mix would turn flat.
+    return float4(lerp(other.xyz, one.xyz, share) / sqrt(share * share + (1 - share) * (1 - share)), lerp(other.w, one.w, share));
+}
+
 // One texture, seen along one axis. Adds its slope along the terrain axes, its lightness and its height.
-void AddGroundPlane(uint kind, uint axis, float weight, float3 position, float3 across, float3 down,
+void AddGroundPlane(uint kind, uint axis, float weight, float3 position, float3 across, float3 down, float scattered, float repeats,
     inout float4 slopeLight, inout float height)
 {
     [branch] if (weight > 0)
@@ -57,23 +111,32 @@ void AddGroundPlane(uint kind, uint axis, float weight, float3 position, float3 
         float2 uv = axis == 0 ? position.yz : axis == 1 ? position.zx : position.xy;
         float2 dx = axis == 0 ? across.yz : axis == 1 ? across.zx : across.xy;
         float2 dy = axis == 0 ? down.yz : axis == 1 ? down.zx : down.xy;
-        float4 texel = GroundLayers.SampleGrad(GroundSampler, float3(uv, kind), dx, dy);
-        float3 value = GroundSigned(texel.rgb) - GroundMean[kind].xyz;
+        float4 value = 0;
+        [branch] if (scattered < 1)
+        {
+            value = GroundLayers.SampleGrad(GroundSampler, float3(uv, kind), dx, dy);
+            value.xyz = GroundSigned(value.rgb) - GroundMean[kind].xyz;
+        }
+        [branch] if (scattered > 0)
+            value = lerp(value, ScatterGround(kind, axis, uv, dx, dy, repeats), scattered);
         float3 slope = axis == 0 ? float3(0, value.xy) : axis == 1 ? float3(value.y, 0, value.x) : float3(value.xy, 0);
         slopeLight += weight * float4(slope, value.z);
-        height += weight * texel.a;
+        height += weight * value.w;
     }
 }
 
-void AddGroundCopy(uint kind, float scale, float3 axes, float3 position, float3 across, float3 down,
+void AddGroundCopy(uint kind, float scale, float3 axes, float3 position, float3 across, float3 down, float footprint,
     inout float4 slopeLight, inout float height)
 {
+    // Pieces of a few pixels look the same everywhere, so small ones give way to the plain texture.
+    float scattered = GroundShape[kind].w > 0 ? saturate(-3 - log2(max(footprint * scale, 1e-9))) : 0;
+    float repeats = round(scale * GroundPeriod);
     position *= scale;
     across *= scale;
     down *= scale;
-    AddGroundPlane(kind, 0, axes.x, position, across, down, slopeLight, height);
-    AddGroundPlane(kind, 1, axes.y, position, across, down, slopeLight, height);
-    AddGroundPlane(kind, 2, axes.z, position, across, down, slopeLight, height);
+    AddGroundPlane(kind, 0, axes.x, position, across, down, scattered, repeats, slopeLight, height);
+    AddGroundPlane(kind, 1, axes.y, position, across, down, scattered, repeats, slopeLight, height);
+    AddGroundPlane(kind, 2, axes.z, position, across, down, scattered, repeats, slopeLight, height);
 }
 
 // Returns slope and color change of one kind in xyz, and its height. The footprint is the size of a pixel in metres.
@@ -87,9 +150,9 @@ void ReadGround(uint kind, float3 axes, float3 position, float3 across, float3 d
     float4 slopeLight = 0;
     height = 0;
     [branch] if (far < 1)
-        AddGroundCopy(kind, scale, axes * (1 - far), position, across, down, slopeLight, height);
+        AddGroundCopy(kind, scale, axes * (1 - far), position, across, down, footprint, slopeLight, height);
     [branch] if (far > 0)
-        AddGroundCopy(kind, scale / larger, axes * far, position, across, down, slopeLight, height);
+        AddGroundCopy(kind, scale / larger, axes * far, position, across, down, footprint, slopeLight, height);
     slope = slopeLight.xyz * GroundTone[kind].w;
     tone = slopeLight.w * GroundTone[kind].rgb;
 }
