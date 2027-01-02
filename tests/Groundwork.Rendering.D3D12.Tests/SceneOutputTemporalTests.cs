@@ -1,5 +1,6 @@
 using System.Numerics;
 using Groundwork.Rendering.Passes;
+using TerraFX.Interop.DirectX;
 
 namespace Groundwork.Rendering.D3D12.Tests;
 
@@ -195,6 +196,7 @@ public sealed partial class PresentationSmokeTests
             var stamp = session.CurrentAttachmentStamp;
             orbit.ParkOrbitalSceneImage();
             orbit.Dispose();
+            Assert.AreEqual(0UL, orbit.FinalDebugSummary!.Warnings);
             session.ConfirmRetiredOrbitalPresent(stamp);
         }
         using var next = SceneOutputDevice(output, tilted: true, session: session);
@@ -205,7 +207,12 @@ public sealed partial class PresentationSmokeTests
         AssertSameImage(drawn, GpuDevice.RenderInterfaceOffscreen(next, width, height));
         session.Dispose();
         CloseFilteringDevice(next);
-        Assert.AreEqual(0UL, next.FinalDebugSummary!.Warnings);
+        // The report of live objects from the first device stays in the message queue of the session.
+        foreach (var warning in next.FinalDebugSummary!.Details)
+            Assert.IsTrue((D3D12_MESSAGE_ID)warning.Id is D3D12_MESSAGE_ID.D3D12_MESSAGE_ID_LIVE_OBJECT_SUMMARY or
+                D3D12_MESSAGE_ID.D3D12_MESSAGE_ID_LIVE_DEVICE or D3D12_MESSAGE_ID.D3D12_MESSAGE_ID_LIVE_RESOURCE or
+                D3D12_MESSAGE_ID.D3D12_MESSAGE_ID_LIVE_ROOTSIGNATURE or D3D12_MESSAGE_ID.D3D12_MESSAGE_ID_LIVE_PIPELINESTATE,
+                $"{warning.Name}: {warning.Description}");
     }
 
     [TestMethod]
