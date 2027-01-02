@@ -181,7 +181,9 @@ public sealed partial class PresentationSmokeTests
     }
 
     // A square of 2 m stands 5 m in front of the origin, and a wall behind it.
-    private static PropUvFixture SurfaceProp(uint color, float handedness, D3D12PropFade fade, int surface, Vector3? normal = null, int? leaves = null) => new(true, debug: false,
+    private static PropUvFixture SurfaceProp(uint color, float handedness, D3D12PropFade fade, int surface, Vector3? normal = null, int? leaves = null,
+        D3D12DeviceSession? session = null, D3D12PipelineTrace? trace = null) => new(true, debug: session is not null,
+        sceneColorOutput: session is null ? null : new(), session: session, trace: trace, volumeForeground: session is not null,
         terrain: new([new(PropShadowQuad(new(0, 0, -9), new(20, 0, 0), new(0, 20, 0)), Vector3.Zero)]),
         groundTextures: SurfaceTextures(leaves is not null),
         cells: world =>

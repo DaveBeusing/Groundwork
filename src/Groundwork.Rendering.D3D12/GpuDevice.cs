@@ -175,6 +175,7 @@ internal sealed unsafe partial class GpuDevice : IDisposable
                 frame.Initialize(_device);
             _session?.Retain(_device, _queue, Adapter);
             PrepareGroundTextures(groundTextures);
+            RetainTerrainPipelines();
             PrewarmFusedColorPipelines();
             _retirementHooks?.AfterDeviceInitialize?.Invoke(this);
         }
@@ -231,6 +232,7 @@ internal sealed unsafe partial class GpuDevice : IDisposable
             ReleaseVolumeOpticalTarget();
             ReleaseSceneColorTarget();
             ReleaseOcclusionTarget();
+            ReleaseNearLightTarget();
             ReleaseObservedResource(_depth);
             _depth = null;
             _depthWidth = 0;
@@ -378,6 +380,7 @@ internal sealed unsafe partial class GpuDevice : IDisposable
             shadows = SelectPropShadows(shadows, propShadowScene);
             EndShadowCpuScope(shadowCpu);
         }
+        _recordingNearLight = PrepareNearLight(sceneTarget, frame);
         var shape = new GpuPassShape(sceneTarget.Width, sceneTarget.Height,
             frame.Scene.HasValue ? ActiveMeshGeometry?.PackedBytes ?? checked((int)(VertexCount * VertexStride)) : 0,
             frame.Scene.HasValue, frame.Sky.HasValue,
@@ -391,13 +394,16 @@ internal sealed unsafe partial class GpuDevice : IDisposable
             SkyInitializesColor: !_recordingOptical && _skyInitializesColor && frame.Scene is null && frame.Sky.HasValue && subsequent is null,
             PropMaterialConstants: hasProps && FramePropMaterialAddress != 0, Optical: _recordingOptical,
             VolumeOptical: _recordingVolumeOptical && !_recordingVolumeForeground, ForegroundReplay: _recordingForegroundReplay,
-            ForegroundWorld: _recordingVolumeForeground, SceneColor: UsesSceneColor, AmbientOcclusion: PrepareAmbientOcclusion(frame),
+            ForegroundWorld: _recordingVolumeForeground, SceneColor: UsesSceneColor, AmbientOcclusion: _recordingNearLight || PrepareAmbientOcclusion(frame),
             OutputWidth: target.Width, OutputHeight: target.Height, Rain: PrepareRain(frame),
             Water: water == WaterView.Surface, Underwater: water == WaterView.Underwater,
             CompositeOwnsOpaque: CompositeOwnsOpaque,
             PropShadows: shadows.Props is not null,
             PropsReceiveShadows: hasProps && shadows.Constants.Enabled && ReceivesPropShadows(frame.Scene!.Value),
-            UserInterface: PrepareInterface());
+            UserInterface: PrepareInterface(),
+            Lightning: PrepareLightning(frame),
+            Smoke: PrepareSmoke(frame, sceneTarget),
+            NearLight: _recordingNearLight);
         // An interface covers the scene, so its buffer is no source for the next frame.
         // The bounced light goes on changing in a still view, also outside of the changed ground.
         var reusableColor = _recordingOptical || UsesSceneColor || shape.UserInterface || _recordingBouncedLight ? null : ReusableAtlasColor(target, frame, shape, damageReadbackForTests);
@@ -579,6 +585,7 @@ internal sealed unsafe partial class GpuDevice : IDisposable
                             PublishTemporalClouds();
                             PublishCloudNoise();
                             PublishBouncedLight();
+                            PublishSmoke();
                             var recordedProps = _propAdmissionPrepared && _propReportReady && _propFrameStream == reusableColor?.Props?.Stream;
                             var propCpuStart = BeginPropCpuScope();
                             PublishRecordedProps(deferredProps, frame.Sequence);
@@ -879,12 +886,15 @@ internal sealed unsafe partial class GpuDevice : IDisposable
         Release(_root);
         ReleaseOpticalResources();
         ReleaseVolumeOpticalResources();
+        ReleaseLightning();
+        ReleaseSmoke();
         ReleaseRain();
         ReleaseBouncedLight();
         ReleaseSnowGround();
         ReleaseGroundTextures();
         ReleaseWater();
         ReleaseAmbientOcclusion();
+        ReleaseNearLight();
         ReleaseSceneOutput();
         ReleaseInterface();
         Release(_fence);

@@ -35,9 +35,26 @@ internal sealed unsafe partial class GpuDevice
 
     private void CreatePipeline()
     {
+        nint root = 0;
+        Span<nint> pipelines = stackalloc nint[2];
+        if (TryAcquirePeers(D3D12DeviceSession.AtlasPipelineSet.Terrain, new(ref root), pipelines))
+        {
+            _root = (ID3D12RootSignature*)root;
+            _pipeline = (ID3D12PipelineState*)pipelines[0];
+            _normalPipeline = (ID3D12PipelineState*)pipelines[1];
+            return;
+        }
         _root = CreateFrameRoot(FrameConstantCount, snowGround: true);
         _pipeline = CreateFramePipeline(_root, sky: false);
         _normalPipeline = CreateFramePipeline(_root, sky: false, normals: true);
+        RetainTerrainPipelines();
+    }
+
+    // The first renderer creates its pipelines before the session knows the device, so it calls this again afterwards.
+    private void RetainTerrainPipelines()
+    {
+        if (TerrainPipelineReadyForTests)
+            RetainPeers(D3D12DeviceSession.AtlasPipelineSet.Terrain, [(nint)_root], [(nint)_pipeline, (nint)_normalPipeline]);
     }
 
     private bool TryPrepareTerrainPbr(RenderScene? scene, bool shadows)
@@ -1015,7 +1032,11 @@ internal sealed unsafe partial class GpuDevice
                 // The application follows at once, so both share one pair of time stamps.
                 if (shadowTiming is { MeasuresSky: true })
                     timingLayout.OcclusionStart = shadowTiming.Stamp(commands, ref timingLayout);
-                DrawAmbientOcclusion(commands, target, frame.Scene!.Value);
+                // Before the replay of the foreground, only the scene color target holds the world.
+                if (_recordingNearLight)
+                    DrawNearLight(commands, target, frame.Scene!.Value, optical: _recordingVolumeForeground && (!_recordingForegroundReplay || CompositeOwnsOpaque));
+                else
+                    DrawAmbientOcclusion(commands, target, frame.Scene!.Value);
             }
             else if (pass == GpuPassPlan.AmbientOcclusionApply || pass == GpuPassPlan.ForegroundLegacyAmbientOcclusionApply)
             {
@@ -1023,8 +1044,11 @@ internal sealed unsafe partial class GpuDevice
                 var replay = !legacy && timingLayout.OcclusionEnd != 0;
                 if (replay)
                     timingLayout.OcclusionReplayStart = shadowTiming!.Stamp(commands, ref timingLayout);
-                ApplyAmbientOcclusion(commands, target, legacy ? target.Rtv : rtv, frame.Scene!.Value,
-                    optical: !legacy && _recordingVolumeForeground);
+                var optical = !legacy && _recordingVolumeForeground;
+                if (_recordingNearLight)
+                    ApplyNearLight(commands, target, legacy ? target.Rtv : rtv, frame.Scene!.Value, optical);
+                else
+                    ApplyAmbientOcclusion(commands, target, legacy ? target.Rtv : rtv, frame.Scene!.Value, optical);
                 if (shadowTiming is { MeasuresSky: true })
                 {
                     var end = shadowTiming.Stamp(commands, ref timingLayout);
@@ -1063,6 +1087,22 @@ internal sealed unsafe partial class GpuDevice
                 DrawUnderwater(commands, target);
                 if (shadowTiming is { MeasuresSky: true })
                     timingLayout.WaterEnd = shadowTiming.Stamp(commands, ref timingLayout);
+            }
+            else if (pass == GpuPassPlan.Lightning)
+            {
+                if (shadowTiming is { MeasuresSky: true })
+                    timingLayout.LightningStart = shadowTiming.Stamp(commands, ref timingLayout);
+                DrawLightning(commands, target, frame.Scene!.Value);
+                if (shadowTiming is { MeasuresSky: true })
+                    timingLayout.LightningEnd = shadowTiming.Stamp(commands, ref timingLayout);
+            }
+            else if (pass == GpuPassPlan.Smoke)
+            {
+                if (shadowTiming is { MeasuresSky: true })
+                    timingLayout.SmokeStart = shadowTiming.Stamp(commands, ref timingLayout);
+                DrawSmoke(commands, target, frame.Scene!.Value, shadows.Constants);
+                if (shadowTiming is { MeasuresSky: true })
+                    timingLayout.SmokeEnd = shadowTiming.Stamp(commands, ref timingLayout);
             }
             else if (pass == GpuPassPlan.Rain)
             {

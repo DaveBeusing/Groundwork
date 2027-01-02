@@ -23,6 +23,8 @@ internal readonly record struct SkyGpuTiming(double FrameMicroseconds, double Sk
     internal SkyGpuComputeEdges ComputeEdges { get; init; }
     internal SkyGpuCloudPasses CloudPasses { get; init; }
     internal double RainMicroseconds { get; init; }
+    internal double LightningMicroseconds { get; init; }
+    internal double SmokeMicroseconds { get; init; }
     internal double InterfaceMicroseconds { get; init; }
     /// <summary>Map of the cloud shadow with the noise of the clouds, which the composite then finds ready.</summary>
     internal double CloudShadowMicroseconds { get; init; }
@@ -127,6 +129,10 @@ internal sealed unsafe partial class GpuDevice
         internal uint OcclusionReplayEnd;
         internal uint InterfaceStart;
         internal uint InterfaceEnd;
+        internal uint LightningStart;
+        internal uint LightningEnd;
+        internal uint SmokeStart;
+        internal uint SmokeEnd;
     }
 
     private sealed class TerrainTiming : IDisposable
@@ -152,7 +158,7 @@ internal sealed unsafe partial class GpuDevice
             MeasuresPassEdges = measurePassEdges;
             MeasuresComputeEdges = measureComputeEdges;
 
-            var queryCount = measureSky ? ShadowQueryCount + 22 : measureShadows ? ShadowQueryCount : TerrainQueryCount;
+            var queryCount = measureSky ? ShadowQueryCount + 26 : measureShadows ? ShadowQueryCount : TerrainQueryCount;
             if (measurePassEdges)
                 queryCount += 2;
             if (measureComputeEdges)
@@ -283,6 +289,8 @@ internal sealed unsafe partial class GpuDevice
                         OptionalTick(ticks, layout.VrsDispatchStart), OptionalTick(ticks, layout.VrsDispatchEnd)) : default,
                     RainMicroseconds = layout.RainStart == 0 ? 0 : Microseconds(ticks, layout.RainStart, layout.RainEnd),
                     InterfaceMicroseconds = layout.InterfaceStart == 0 ? 0 : Microseconds(ticks, layout.InterfaceStart, layout.InterfaceEnd),
+                    LightningMicroseconds = layout.LightningStart == 0 ? 0 : Microseconds(ticks, layout.LightningStart, layout.LightningEnd),
+                    SmokeMicroseconds = layout.SmokeStart == 0 ? 0 : Microseconds(ticks, layout.SmokeStart, layout.SmokeEnd),
                     CloudShadowMicroseconds = layout.CloudShadowStart == 0 ? 0 : Microseconds(ticks, layout.CloudShadowStart, layout.CloudShadowEnd),
                     BouncedLightMicroseconds = layout.BouncedLightStart == 0 ? 0 : Microseconds(ticks, layout.BouncedLightStart, layout.BouncedLightEnd),
                     WaterMicroseconds = (layout.WaterStart == 0 ? 0 : Microseconds(ticks, layout.WaterStart, layout.WaterEnd)) +
