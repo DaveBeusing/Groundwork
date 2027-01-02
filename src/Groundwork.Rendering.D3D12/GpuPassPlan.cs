@@ -14,7 +14,7 @@ internal readonly record struct GpuPassShape(
     bool VolumeOptical = false, bool ForegroundReplay = false, bool ForegroundWorld = false,
     bool SceneColor = false, bool AmbientOcclusion = false, int OutputWidth = 0, int OutputHeight = 0, bool Rain = false,
     bool Water = false, bool Underwater = false, bool CompositeOwnsOpaque = false,
-    bool PropShadows = false, bool UserInterface = false,
+    bool PropShadows = false, bool PropsReceiveShadows = false, bool UserInterface = false,
     bool PresentedScene = false);
 
 /// <summary>Portable declarations for the existing recorder. Native bindings stay with the queue owner.</summary>
@@ -77,7 +77,7 @@ internal static class GpuPassPlan
             shape.Texture != default && !IsMaterialTextureFormat(shape.Texture.Format) ||
             (shape.MaterialConstants || shape.PropMaterialConstants) && shape.Texture != default ||
             shape.PropMaterialConstants && !shape.Props ||
-            shape.PropShadows && !shape.Props ||
+            (shape.PropShadows || shape.PropsReceiveShadows) && !shape.Props ||
             !shape.MaterialMaps.IsDefaultOrEmpty && (!(shape.MaterialConstants || shape.PropMaterialConstants) || shape.MaterialMaps.Length > GpuTerrainMaterialSet.Capacity) ||
             !shape.Scene && (shape.Props || shape.FollowOn || shape.GeometryBytes != 0 || shape.Texture != default ||
                 shape.MaterialConstants || shape.PropMaterialConstants || shape.Near != ShadowPassKind.Disabled || shape.Far != ShadowPassKind.Disabled) ||
@@ -201,7 +201,7 @@ internal static class GpuPassPlan
                 inputs.Add(Input(MaterialConstants, RenderResourceState.ShaderRead));
             }
             var propInputs = ImmutableArray.CreateBuilder<RenderPassInput>();
-            if (shape.ForegroundWorld)
+            if (shape.ForegroundWorld || shape.PropsReceiveShadows)
             {
                 if (near != ShadowPassKind.Disabled) propInputs.Add(Input(NearMap, RenderResourceState.ShaderRead));
                 if (far != ShadowPassKind.Disabled) propInputs.Add(Input(FarMap, RenderResourceState.ShaderRead));
