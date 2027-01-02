@@ -15,6 +15,7 @@ camera = camera with { PropWind = new RenderWind(direction, strength, seconds, t
 
 - **Weights.** Each vertex names the root, the direction and the flexibility of its branch, and the root of its leaf. These values must be equal for all vertices of a connected part, otherwise the part tears. Weights take 16 bytes per vertex in a stream of their own. The mesh stands on its origin and grows along the Y axis. A blade of grass is a branch whose root lies on the ground.
 - **Wind.** The host gives one direction, a strength, the time and the distance that the air has moved so far. Add up the velocity of the wind for that distance. Gusts then cross the ground with the wind and do not jump when it turns.
+- **Other effects.** `RenderWind.Gust(place)` gives the gust at a canonical place from 0 to 1, so that sound and particles follow the gusts that bend the plants.
 - **No state.** The renderer keeps nothing between frames. Plants stand still while the values do, and continue where they stopped.
 
 ## Movement

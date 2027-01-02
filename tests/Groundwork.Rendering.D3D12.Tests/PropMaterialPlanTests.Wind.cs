@@ -149,6 +149,32 @@ public sealed partial class PropMaterialPlanTests
     }
 
     [TestMethod]
+    public void PropWindGustIsTheOneThatBendsThePlants()
+    {
+        // Only the trunk bends, and its angle is a fixed share of the strength at the place of the plant.
+        var mesh = RenderMesh.Create([default, new(0, 10, 0), new(0, 5, 0)], [0, 1, 2]);
+        var weights = PropWindWeights.Create(mesh, mesh.Positions.ToArray().Select(PropWindVertex.Trunk).ToArray(), new(.01f, 0, 0));
+        // All places have the same local translation and with it the same swing.
+        var model = WindModel with { NearEnter = 1e6f, NearExit = 1e6f };
+        float Lean(PropPoint place, double travel) => PropWind.Bend(
+            PropWind.Constants(Storm with { TravelMeters = new(travel, 3, -7) }, weights, model, new(6_000_000, 0, 0), new(6_000_000, 0, 0)), weights, 1,
+            default, new((float)(place.X - 6_000_000), (float)place.Y, (float)place.Z), Quaternion.Identity).X;
+        float least = 1, most = 0, scale = 0;
+        for (var step = 0; step < 400; step++)
+        {
+            PropPoint place = new(6_000_000 + step * 3, step % 7, step * -2);
+            var gust = (Storm with { TravelMeters = new(step * .5, 3, -7) }).Gust(place);
+            var bend = Lean(place, step * .5) / (.25f + .75f * gust);
+            scale = step == 0 ? bend : scale;
+            Assert.AreEqual(scale, bend, MathF.Abs(scale) * 2e-3f);
+            (least, most) = (MathF.Min(least, gust), MathF.Max(most, gust));
+        }
+        Assert.IsGreaterThanOrEqualTo(0, least);
+        Assert.IsLessThanOrEqualTo(1, most);
+        Assert.IsGreaterThan(.6f, most - least);
+    }
+
+    [TestMethod]
     public void PropWindMovesSmoothlyAndRestsBeforeTheFarMesh()
     {
         var before = MovedTree(Storm);

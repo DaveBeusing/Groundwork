@@ -14,6 +14,10 @@ public readonly record struct RenderWind(Vector3 Direction, float Strength, doub
 {
     public const double MaximumSeconds = 1e9;
 
+    /// <summary>The gust at a canonical place, from 0 between gusts to 1 in the middle of one. It does not contain the strength: plants
+    /// there bend with <see cref="Strength"/> * (0.25 + 0.75 * gust). Sound and particles can follow the same gusts.</summary>
+    public float Gust(PropPoint place) => PropWind.Gust(TravelMeters, place);
+
     internal bool IsValid => MathF.Abs(Direction.LengthSquared() - 1) <= 0.0001f && Strength is >= 0 and <= 1 &&
         Seconds is >= 0 and <= MaximumSeconds && TravelMeters.IsValid;
 }

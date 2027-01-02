@@ -32,20 +32,31 @@ internal static class PropWind
     /// <param name="eye">The camera and <paramref name="origin"/>, the local origin of the frame, in canonical meters.</param>
     internal static PropWindConstants Constants(in RenderWind wind, PropWindWeights weights, in PropModel model, PropPoint eye, PropPoint origin)
     {
-        var air = origin.RelativeTo(wind.TravelMeters);
         var relative = eye.RelativeTo(origin);
         // Tall plants swing slower.
         var swing = 0.9 / Math.Sqrt(weights.Height);
         return new(wind.Direction, wind.Strength,
-            new(Gust(WaveX.X, WaveY.X, WaveZ.X), Gust(WaveX.Y, WaveY.Y, WaveZ.Y), Gust(WaveX.Z, WaveY.Z, WaveZ.Z), Gust(WaveX.W, WaveY.W, WaveZ.W)),
+            GustPhases(wind.TravelMeters, origin),
             new((float)relative.X, (float)relative.Y, (float)relative.Z), model.NearEnter,
             1 / MathF.Max(model.NearEnter * FadeShare, 1e-3f), 1 / weights.Height, weights.RootExtent / short.MaxValue,
             Cycle(wind.Seconds * swing), Cycle(wind.Seconds * swing * 1.7), Cycle(wind.Seconds * 2.3),
             weights.Bend.Trunk, weights.Bend.Branch, default, weights.Bend.Leaf);
-
-        float Gust(float x, float y, float z) => Cycle(air.X * x + air.Y * y + air.Z * z);
-        static float Cycle(double value) => (float)(value - Math.Floor(value));
     }
+
+    /// <summary>The waves of the gusts at a canonical place, after the air has moved.</summary>
+    private static Vector4 GustPhases(PropPoint travel, PropPoint place)
+    {
+        var air = place.RelativeTo(travel);
+        return new(Phase(WaveX.X, WaveY.X, WaveZ.X), Phase(WaveX.Y, WaveY.Y, WaveZ.Y), Phase(WaveX.Z, WaveY.Z, WaveZ.Z), Phase(WaveX.W, WaveY.W, WaveZ.W));
+
+        float Phase(float x, float y, float z) => Cycle(air.X * x + air.Y * y + air.Z * z);
+    }
+
+    private static float Cycle(double value) => (float)(value - Math.Floor(value));
+
+    private static float Gust(Vector4 phases) => Saturate(0.5f + 0.25f * Vector4.Dot(Wave(phases), Vector4.One));
+
+    internal static float Gust(PropPoint travel, PropPoint place) => Gust(GustPhases(travel, place));
 
     /// <summary>A place of the near mesh in the wind, still in the space of the mesh.</summary>
     /// <param name="translation">Place of the plant in its cell. It does not change with the local origin.</param>
@@ -57,7 +68,7 @@ internal static class PropWind
         var (root, branch, flexibility, leaf) = weights.Unpack(vertex);
         var place = translation + cellOffset;
         var near = Saturate((wind.FadeEnd - Vector3.Distance(place, wind.Eye)) * wind.FadeScale);
-        var gust = Saturate(0.5f + 0.25f * Vector4.Dot(Wave(wind.Gust + WaveX * place.X + WaveY * place.Y + WaveZ * place.Z), Vector4.One));
+        var gust = Gust(wind.Gust + WaveX * place.X + WaveY * place.Y + WaveZ * place.Z);
         var strength = wind.Strength * near * (0.25f + 0.75f * gust);
 
         // The wind in the space of the mesh, without its part along the trunk.
