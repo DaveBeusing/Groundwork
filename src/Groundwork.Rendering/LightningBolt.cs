@@ -19,7 +19,7 @@ internal static class LightningBolt
     internal const int Points = MainSteps + 1 + Branches * (BranchSteps + 1) + Twigs * (TwigSteps + 1);
     /// <summary>A flash in the dark is many times brighter than the scene before it. This bounds the gain.</summary>
     internal const float MaximumGain = 1000;
-    private const int MostStrokes = 4;
+    private const int MostStrokes = 3;
 
     /// <summary>Brightness from 0 to 1 at one moment. It depends on time alone, so it is the same at every frame rate.</summary>
     /// <returns>All strokes, and the first one alone. Branches only carry the first.</returns>

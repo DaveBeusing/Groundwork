@@ -12,7 +12,7 @@ public sealed class SceneOutputLightningTests
     [TestMethod]
     public void SceneOutputLightningStrokesDependOnTimeAlone()
     {
-        var counts = new int[5];
+        var counts = new int[4];
         for (uint seed = 0; seed < 200; seed++)
         {
             var (strokes, previous) = (0, 0f);
@@ -34,7 +34,7 @@ public sealed class SceneOutputLightningTests
         }
         Console.WriteLine($"LIGHTNING strokes: {string.Join(", ", counts)}");
         Assert.AreEqual(0, counts[0]);
-        Assert.IsTrue(counts[1..].All(count => count > 10));
+        Assert.IsTrue(counts[1..].All(count => count > 30));
     }
 
     [TestMethod]

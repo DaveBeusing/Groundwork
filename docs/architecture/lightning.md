@@ -16,7 +16,7 @@ The way is split at the middle, the middle moves to the side, and both halves ge
 
 ## Strokes
 
-One to four strokes start at once and fade within a few hundredths of a second. The last one glows on. After 0.9 s nothing is left. The brightness is a function of the age alone, so the frame rate does not change it.
+One to three strokes follow each other within 0.3 s, and each fades within a few hundredths of a second. The last one glows on. After 0.9 s nothing is left. The brightness is a function of the age alone, so the frame rate does not change it. A host that starts flashes at least 1.3 s apart stays within three flashes a second, the usual limit for sensitive viewers (WCAG 2.3.1).
 
 ## Ground and rain
 
