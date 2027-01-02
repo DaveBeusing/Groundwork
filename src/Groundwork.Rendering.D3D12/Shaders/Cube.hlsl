@@ -2,6 +2,9 @@
 #include "PropsMaterial.hlsli"
 #else
 #include "DirectBrdf.hlsli"
+#if !defined(TERRAIN_PBR) && !defined(NO_GROUND_SNOW)
+#define TERRAIN_GROUND
+#endif
 cbuffer Frame : register(b0)
 {
     row_major float4x4 WorldViewProjection;
@@ -179,6 +182,7 @@ float3 SnowGroundColor(float3 color, float3 local, float3 normal) { return color
 
 #if !defined(TERRAIN_PBR)
 #include "TerrainGrain.hlsli"
+#include "WetGround.hlsli"
 
 // Light of the sky above, of the ground below and through leaves. The class PropSkyLight is the CPU reference and explains
 // the steps and the packed constants.
@@ -209,6 +213,14 @@ float4 Shade(VertexOutput input, float visibility, float4 albedo)
 {
     float4 color = Tint * input.Color * albedo;
     color.rgb = SnowGroundColor(color.rgb, input.Local, input.Normal);
+#if defined(TERRAIN_GROUND)
+    float wet = WetGroundWeight(input.Local, input.Normal);
+    // Derivatives run before every branch that depends on the pixel.
+    float3 wetAcross = ddx(input.Local);
+    float3 wetDown = ddy(input.Local);
+    [branch] if (wet > 0)
+        color.rgb = WetGroundColor(color.rgb, wet);
+#endif
     // Lamps see the surface before the sun has colored it.
     float3 surfaceColor = color.rgb;
     float magnitude = dot(input.Normal, input.Normal);
@@ -220,6 +232,9 @@ float4 Shade(VertexOutput input, float visibility, float4 albedo)
         lampNormal = plane * rsqrt(max(size, 1e-30));
     float sunlight = CloudSunlight(input.Local);
     visibility *= sunlight;
+    float3 toLight = SunDirection.xyz;
+    float3 direct = SunDirect.rgb;
+    bool structured = false;
     // A color without separate sunlight holds it already.
     if (SunDirection.w <= 0)
         color.rgb *= 1 - CloudShadowLight.rgb * (1 - sunlight);
@@ -230,8 +245,7 @@ float4 Shade(VertexOutput input, float visibility, float4 albedo)
         float route = SunDirection.w - 16 * range;
         bool rock = route >= 8;
         route -= rock ? 8 : 0;
-        float3 toLight = SunDirection.xyz;
-        float3 direct = SunDirect.rgb;
+        structured = route > 1;
         [branch] if (range > 0)
         {
             // The other lanes then hold the place of the light instead of a direction.
@@ -277,6 +291,13 @@ float4 Shade(VertexOutput input, float visibility, float4 albedo)
     }
     [branch] if (LampsShine())
         color.rgb += surfaceColor * LampLight(input.Position.xy, input.ViewDepth, input.Local, lampNormal);
+#if defined(TERRAIN_GROUND)
+    // Water lies over all light that the ground scatters. The fine structure moves with the render origin through the lanes of
+    // the grain. Without it the ground has no puddles.
+    [branch] if (wet > 0 && SunDirection.w > 0)
+        color.rgb = WetGroundLight(color.rgb, input.Local, float3(FogDepth.w, SunDirect.w, SunAmbient.w),
+            sqrt(max(dot(wetAcross, wetAcross), dot(wetDown, wetDown))), structured, input.Normal, lampNormal, wet, toLight, direct * visibility);
+#endif
     if (FogColorOpacity.a > 0.0)
     {
         float amount = FogColorOpacity.a * saturate((input.ViewDepth * FogDepth.z - FogDepth.x) * FogDepth.y);
