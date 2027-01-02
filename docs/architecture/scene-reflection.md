@@ -1,7 +1,7 @@
 # Reflections from the image
 
 Water, puddles and wet ground show what stands around them. `RenderWater.Reflections` turns it on for water and
-`RenderRain.GroundReflections` for [wet ground](rain.md). Both are opt-in previews without a qualified GPU time. `SceneReflection` and `SceneReflectionImage` in `Groundwork.Rendering` are the CPU references for
+`RenderRain.GroundReflections` for [wet ground](rain.md). Both are opt-in previews. `SceneReflection` and `SceneReflectionImage` in `Groundwork.Rendering` are the CPU references for
 `SceneReflection.hlsl`, `SceneReflection.hlsli` and `GroundReflection.hlsl`.
 
 ## Passes
@@ -95,9 +95,16 @@ every small bump shows a bright sky that the forest really hides.
 
 `TurningCameraSeesNoCrawlingReflection` keeps a smaller version of this.
 
+## GPU time
+
+Reference laptop, 1920x1080, fixed clock, one run on 2 January 2027 with `benchmarks/Measure-OpticalEffects.ps1`:
+
+| Part | Day | Night | Limit |
+| --- | --- | --- | --- |
+| Water: `clouds-reduced-water-mirror` minus `clouds-reduced-water-sun` | 0.165 ms | 0.161 ms | 0.40 ms |
+| Wet ground alone: `waterUs` of `layers-wet-mirror` | 0.351 ms | 0.356 ms | not set |
+
 ## Open
 
-- GPU time. The limit is 0.40 ms at 1920x1080 with a lake over half of the screen. `clouds-reduced-water-mirror` minus
-  `clouds-reduced-water-sun` in `benchmarks/Measure-OpticalEffects.ps1` is the whole cost.
-- GPU time of wet ground: `waterUs` of `layers-wet-mirror`. Without water this is the whole cost of both passes.
 - Ice shows no scene yet.
+- The look in the game is not approved.
