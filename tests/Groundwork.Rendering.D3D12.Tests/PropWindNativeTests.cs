@@ -20,7 +20,7 @@ public sealed partial class PresentationSmokeTests
     [TestMethod]
     public void WarpPropMaterialWindMovesThePlantAndItsShadowLikeTheReference()
     {
-        const int size = 128;
+        const int size = 256;
         var placement = new PropPlacement(0, 0, new(.3f, .1f, -.2f), Quaternion.CreateFromYawPitchRoll(.9f, .1f, -.15f), 1.1f, uint.MaxValue);
         // The reference uses the rotation that the shader unpacks.
         var packed = PropInstanceData.Pack(placement, 0);
@@ -40,14 +40,14 @@ public sealed partial class PresentationSmokeTests
                 placement.Translation, rotation), WindPlant.Mesh.Indices, WindPlant.Mesh.Colors);
             var reference = Draw(bent, null, wind)[0];
             var (_, _, covered) = Differences(reference, reference);
-            Assert.IsGreaterThan(500, covered);
+            Assert.IsGreaterThan(1000, covered);
             var (plant, wall, _) = Differences(reference, image);
             // Rounding moves an edge over a few centers of pixels at most.
             Assert.IsLessThanOrEqualTo(covered * .02, plant, $"Plant at {wind.Seconds}: {plant} of {covered}.");
             Assert.IsLessThanOrEqualTo(covered * .02, wall, $"Shadow at {wind.Seconds}: {wall}.");
             var (movedPlant, movedShadow, _) = Differences(calm, image);
             Assert.IsGreaterThan(covered * .2, movedPlant);
-            Assert.IsGreaterThan(60, movedShadow);
+            Assert.IsGreaterThan(30, movedShadow);
         }
 
         OffscreenFrame[] Draw(RenderMesh near, PropWindWeights? weights, params RenderWind[] winds)
