@@ -1,6 +1,9 @@
 // Depth of props in a sunlight shadow map. The positions use the same operations as the drawn props.
 #include "PropPosition.hlsli"
 #include "PropFade.hlsli"
+#if defined(PROP_WIND)
+#include "PropWind.hlsli"
+#endif
 
 cbuffer PropShadow : register(b0)
 {
@@ -30,6 +33,9 @@ PropShadowVertex VSPropShadow(float3 position : POSITION,
 #if defined(PROP_SHADOW_MASK)
     float2 uv : TEXCOORD0,
 #endif
+#if defined(PROP_WIND)
+    uint4 wind : WIND,
+#endif
     uint instance : SV_InstanceID)
 {
     PropReference reference = PropReferences[instance];
@@ -37,6 +43,10 @@ PropShadowVertex VSPropShadow(float3 position : POSITION,
     uint2 rotation = PropPayloads.Load2(offset + 12);
     int4 packedRotation = int4((int)(rotation.x << 16) >> 16, (int)rotation.x >> 16,
         (int)(rotation.y << 16) >> 16, (int)rotation.y >> 16);
+#if defined(PROP_WIND)
+    position = PropWindPosition(position, wind, asfloat(PropPayloads.Load3(offset)), reference.CellOffset,
+        PropPositionQuaternion(packedRotation));
+#endif
     precise float3 local = PropPositionLocal(position, asfloat(PropPayloads.Load(offset + 20)),
         PropPositionQuaternion(packedRotation), asfloat(PropPayloads.Load3(offset)), reference.CellOffset);
     PropShadowVertex output;

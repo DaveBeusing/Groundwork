@@ -8,7 +8,7 @@ namespace Groundwork.Rendering.D3D12;
 // A frame without clouds has no such buffer, so the light then brings its own, in which the part of the clouds stays zero.
 internal sealed unsafe partial class GpuDevice
 {
-    internal const int PlanetLightOffset = 112;
+    internal const int PlanetLightOffset = 144;
     private ID3D12Resource* _planetLightConstants;
     private byte* _planetLightMapped;
     private bool _planetLightUnavailable;

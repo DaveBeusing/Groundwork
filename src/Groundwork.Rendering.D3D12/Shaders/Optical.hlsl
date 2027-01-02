@@ -441,7 +441,7 @@ static const float SkyHiddenShare = 1.0 / 524288;
 // Stars and the solar disk behind all media. Bright air hides the stars. passed is the light that comes through the media.
 float3 SkyBackground(float3 ray, float mu, float diskWidth, float3 celestial, float celestialPixelRadius, float airLuminance, float3 passed)
 {
-    float fade = exp((CelestialStrength.z != 0 ? -8 : SimpleStarFade) * airLuminance);
+    float fade = exp((CelestialStrength.z != 0 ? -8 : SimpleStarFade()) * airLuminance);
     float sine = length(cross(ray, SunEnergy.xyz));
     float aa = diskWidth;
     float disk = mu > 0 ? 1 - smoothstep(max(0, UpDisk.w - aa), UpDisk.w + aa, sine) : 0;
@@ -636,7 +636,13 @@ float4 OpticalPS(SkyVertex input) : SV_Target
                 celestialPixelRadius, media.a, passed.rgb);
 #if defined(VOLUME_FOREGROUND_OPTICS)
         else
-            light += passed.rgb * OpticalScene.Load(int3(pixel, 0)).rgb;
+        {
+            float3 world = OpticalScene.Load(int3(pixel, 0)).rgb;
+#if defined(LAYERED_CLOUDS)
+            [branch] if (CloudFlashes.y > 0) world *= 1 + LightningGain((int2)pixel);
+#endif
+            light += passed.rgb * world;
+        }
         // The fog is at most some hundred metres deep and lies in front of the other media.
         light = groundFog.radiance + groundFog.transmission * light;
 #endif

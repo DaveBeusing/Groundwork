@@ -41,6 +41,9 @@ public readonly record struct VolumeCamera(VolumeViewIdentity View, PlanetVector
     /// props that cast. Needs <see cref="PropSunlight"/> and <see cref="TerrainShadows"/>.</summary>
     public bool PropReceiveShadows { get; init; }
 
+    /// <summary>Optional wind in the props that have <see cref="D3D12PropAsset.NearWind"/>. Without it every prop stands still.</summary>
+    public RenderWind? PropWind { get; init; }
+
     /// <summary>Adds procedural fine structure to terrain without a material. Needs <see cref="Sunlight"/>.
     /// The opacity of the vertex color sets its strength: 255 is the full structure, 0 none.</summary>
     public bool TerrainGrain { get; init; }
@@ -49,8 +52,34 @@ public readonly record struct VolumeCamera(VolumeViewIdentity View, PlanetVector
     /// the vertex color scales them too. Strong colors show as mineral in gray rock.</summary>
     public bool TerrainRock { get; init; }
 
+    /// <summary>Shows <see cref="D3D12DiagnosticsOptions.GroundTextures"/> instead of the grain. Needs <see cref="TerrainGrain"/>,
+    /// and a device with these textures. The opacity of the vertex color then names the kinds of ground.
+    /// See <see cref="Textures.GroundTextureSet.Blend"/>.</summary>
+    public bool GroundTextures { get; init; }
+
+    /// <summary>Radius of the planet at the foot of its mountains in metres, from 1 to <see cref="MaximumCliffRadiusMeters"/>.
+    /// Adds ribs, ledges and broken faces of 3 to 50 m to steep ground, so that distant walls look like rock. Zero adds none.
+    /// Needs <see cref="TerrainGrain"/>. The opacity of the vertex color scales them too. With <see cref="GroundTextures"/> the share
+    /// of the third kind scales them. A light at the eye shows none.</summary>
+    public float TerrainCliffRadiusMeters { get; init; }
+
+    /// <summary>A larger planet leaves too few digits for places on its walls.</summary>
+    public const float MaximumCliffRadiusMeters = 65_536;
+
     /// <summary>Optional rain around the camera. Only the scene color output draws it.</summary>
     public RenderRain? Rain { get; init; }
+
+    /// <summary>Optional flashes of a storm. Only the scene color output draws them.</summary>
+    public RenderLightning? Lightning { get; init; }
+
+    /// <summary>Optional clouds of smoke. Only the scene color output draws them.</summary>
+    public RenderSmokes? Smokes { get; init; }
+
+    /// <summary>Optional dust, sparks and chips. Only the scene color output draws them.</summary>
+    public RenderParticles? Particles { get; init; }
+
+    /// <summary>Optional jets behind engines. Only the scene color output draws them.</summary>
+    public RenderPlumes? Plumes { get; init; }
 
     /// <summary>Optional sea around the planet. Only the scene color output draws it.</summary>
     public RenderWater? Water { get; init; }
@@ -58,8 +87,16 @@ public readonly record struct VolumeCamera(VolumeViewIdentity View, PlanetVector
     /// <summary>Optional darkening of corners, gaps and contact lines. Only the scene color output draws it.</summary>
     public RenderAmbientOcclusion? AmbientOcclusion { get; init; }
 
+    /// <summary>Optional light between near surfaces. It takes the place of <see cref="AmbientOcclusion"/>. Only the scene color
+    /// output draws it.</summary>
+    public RenderNearLight? NearLight { get; init; }
+
     /// <summary>Optional shade of the cloud layers of <see cref="Sky"/> on terrain and props.</summary>
     public RenderCloudShadows? CloudShadows { get; init; }
+
+    /// <summary>Lamps, fires and other lights near the camera, in metres from the origin of its local frame. They light
+    /// terrain and props, and cast no shadows yet. See <see cref="RenderScene.Lamps"/>.</summary>
+    public ImmutableArray<RenderLamp> Lamps { get; init; }
 
     /// <summary>Optional light of the planet on props, from <see cref="Optics.PlanetLighting"/>. Props with a material take it, and
     /// others with <see cref="PropSunlight"/>. Terrain does not, because it is a part of the planet. Needs <see cref="Sunlight"/>.</summary>
@@ -67,10 +104,14 @@ public readonly record struct VolumeCamera(VolumeViewIdentity View, PlanetVector
 
     /// <summary>Optional canonical sky for this volume view.</summary>
     public RenderSky? Sky { get; init; }
+
+    /// <summary>Optional last steps before the display. Only the scene color output runs them.</summary>
+    public RenderImage? Image { get; init; }
 }
 
 /// <summary>Returns packed RGBA8 (red in the low byte), or null to reject the candidate. Terrain is always opaque.
-/// The top byte is the strength of <see cref="VolumeCamera.TerrainGrain"/> at this vertex. Use 255 without a reason for less.</summary>
+/// The top byte is the strength of <see cref="VolumeCamera.TerrainGrain"/> at this vertex. Use 255 without a reason for less.
+/// With <see cref="VolumeCamera.GroundTextures"/> it names the kinds of ground instead.</summary>
 /// <remarks>Use an immutable, thread-safe policy with deterministic, non-blocking and allocation-free evaluation.
 /// One terrain generation is evaluated on several threads at once.</remarks>
 public delegate uint? VolumeTerrainColorEvaluator(PlanetVector positionMeters, ushort material);
@@ -351,7 +392,8 @@ public sealed partial class D3D12Renderer
     /// <param name="distantIncluded">True when the staged geometry draws the sheet. The sheet is left out when it
     /// surrounds another window, its color is refused, or the generation's remaining credits cannot hold it with
     /// the same appearance as the near terrain. Near terrain is then staged exactly as without the sheet.</param>
-    /// <remarks>Unqualified opt-in preview. The sheet is drawing data only: collision, publication, fine coverage
+    /// <remarks>Unqualified opt-in preview. A sheet with its own surface, see <see cref="PlanetDistantTerrain.WithSurface"/>, keeps
+    /// those colors, and the color policy is not asked for it. The sheet is drawing data only: collision, publication, fine coverage
     /// and near-clearance proofs keep using the near meshes. Raise <see cref="VolumeCamera.FarPlane"/> to see it.</remarks>
     public MeshReplacementSubmissionResult TryStageVolumeTerrain(ulong generation, NorthGroundFogFootprint? groundFog,
         PlanetDistantTerrain distant, out bool distantIncluded)
@@ -581,6 +623,9 @@ public sealed partial class D3D12Renderer
         frame = default;
         if (camera.View.Frame.Revision == 0)
             return false;
+        var cliffs = camera.TerrainCliffRadiusMeters;
+        if (cliffs is not (0 or (>= 1 and <= VolumeCamera.MaximumCliffRadiusMeters)))
+            return false;
         Vector3 local;
         try
         {
@@ -600,10 +645,16 @@ public sealed partial class D3D12Renderer
             PropEye = new(camera.Position.X, camera.Position.Y, camera.Position.Z),
             Fog = camera.Fog,
             Rain = camera.Rain,
+            Lightning = camera.Lightning,
+            Smokes = camera.Smokes,
+            Particles = camera.Particles,
+            Plumes = camera.Plumes,
             Water = camera.Water,
             AmbientOcclusion = camera.AmbientOcclusion,
+            NearLight = camera.NearLight,
             CloudShadows = camera.Sunlight is { EyeRangeMeters: > 0 } ? null : camera.CloudShadows,
             Sunlight = camera.Sunlight,
+            Lamps = camera.Lamps,
             PlanetLight = camera.Sunlight is null ? null : camera.PlanetLight,
             TerrainMaterial = camera.TerrainMaterial,
             ShadowOrigin = shadows ? new(camera.View.Frame.Origin.X,
@@ -612,10 +663,15 @@ public sealed partial class D3D12Renderer
             PropReceiveShadows = shadows && camera.PropReceiveShadows,
             PropSunlight = camera.PropSunlight,
             PropGroundReflectance = camera.PropGroundReflectance,
+            PropWind = camera.PropWind,
             TerrainGrainOffset = camera is { TerrainGrain: true, Sunlight: not null, TerrainMaterial: null }
                 ? GrainOffset(camera.View.Frame.Origin) : null,
             TerrainRock = camera.TerrainRock,
-        }) { Sky = camera.Sky };
+            GroundTextures = camera.GroundTextures,
+            TerrainCliffs = cliffs > 0 && camera is { TerrainGrain: true, Sunlight: { EyeRangeMeters: 0 }, TerrainMaterial: null }
+                ? new((float)camera.View.Frame.Origin.X, (float)camera.View.Frame.Origin.Y, (float)camera.View.Frame.Origin.Z, cliffs)
+                : null,
+        }) { Sky = camera.Sky, Image = camera.Image };
         return frame.IsValid;
     }
 
@@ -759,7 +815,7 @@ public sealed partial class D3D12Renderer
             var vertex = next % VolumeTrianglesPerMesh * 3;
             if (known is not null && known.TryFind(next, ref run, out var packed, out var source))
                 CopyVolumeTriangle(mesh, triangle, packed, source * 3, batch, vertex, origin);
-            else if (!WriteVolumeTriangle(mesh, triangle, batch, vertex, origin, colorEvaluator))
+            else if (!WriteVolumeTriangle(mesh, triangleIndex - 1, batch, vertex, origin, colorEvaluator))
                 return false;
         }
         return true;
@@ -788,10 +844,12 @@ public sealed partial class D3D12Renderer
             packed.TerrainAppearance.Slice(source, 3).CopyTo(batch.Appearance.AsSpan(vertex));
     }
 
-    private static bool WriteVolumeTriangle(PlanetVolumeMesh mesh, in VolumeTriangle triangle, in VolumeBatch batch, int vertex,
+    private static bool WriteVolumeTriangle(PlanetVolumeMesh mesh, int place, in VolumeBatch batch, int vertex,
         PlanetLocalFrame origin, VolumeTerrainSurfaceEvaluator? colorEvaluator)
     {
         var (positions, indices, colors, normals, appearance) = batch;
+        ref readonly var triangle = ref mesh.Triangles[place];
+        var own = !mesh.Colors.IsEmpty;
         if (!WriteVertex(triangle.A, vertex) ||
             !WriteVertex(triangle.B, vertex + 1) ||
             !WriteVertex(triangle.C, vertex + 2))
@@ -814,6 +872,12 @@ public sealed partial class D3D12Renderer
             positions[index] = origin.ToLocal(position);
             indices[index] = (uint)index;
             normals[index] = PackedTerrainNormal.Encode(source.Normal);
+            if (own)
+            {
+                // Distant ground with its own surface. Terrain is always opaque, and the top byte is the strength of the fine structure.
+                colors[index] = mesh.Colors[3 * place + index - vertex];
+                return true;
+            }
             if (colorEvaluator is null)
             {
                 colors[index] = (source.Material % 3) switch

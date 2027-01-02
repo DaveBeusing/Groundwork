@@ -48,6 +48,14 @@ internal static unsafe partial class GpuNative
         return resource;
     }
 
+    /// <summary>Lets the next dispatch see what earlier ones wrote.</summary>
+    internal static void WaitForWrites(ID3D12GraphicsCommandList* commands, ID3D12Resource* resource)
+    {
+        var barrier = new D3D12_RESOURCE_BARRIER { Type = D3D12_RESOURCE_BARRIER_TYPE.D3D12_RESOURCE_BARRIER_TYPE_UAV };
+        barrier.UAV.pResource = resource;
+        commands->ResourceBarrier(1, &barrier);
+    }
+
     internal static D3D12_RESOURCE_DESC Buffer(ulong bytes) => new()
     {
         Dimension = D3D12_RESOURCE_DIMENSION.D3D12_RESOURCE_DIMENSION_BUFFER,

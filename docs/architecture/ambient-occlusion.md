@@ -23,7 +23,7 @@ Everything comes from the depth of the scene. No normals target, no mesh data an
   affected either.
 - **Foreground route:** it draws the opaque world twice at the same depth. One result serves both, and
   `ForegroundLegacyAmbientOcclusionApply` is the second multiplication. Where the composite covers every opaque pixel, the
-  replay gets none.
+  world is drawn once, and only the optical image is multiplied.
 - **First pass:** it runs for one of four pixels and stores the depth of that pixel too. The surface there follows from the
   neighbours in the full depth. Eight samples on a spiral add up how far
   the surroundings rise above it. The search covers at most a fifth of the height of the image.

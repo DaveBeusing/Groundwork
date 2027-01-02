@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using System.Numerics;
 using Groundwork.Rendering.Materials;
 
@@ -58,6 +59,14 @@ public readonly record struct RenderScene(
     /// <summary>Adds beds, cracks and veins to the grain.</summary>
     internal bool TerrainRock { get; init; }
 
+    /// <summary>Reads the opacity of the vertex colors as kinds of ground and shows their textures instead of the grain.
+    /// Needs <see cref="TerrainGrainOffset"/> and a device with ground textures.</summary>
+    internal bool GroundTextures { get; init; }
+
+    /// <summary>Adds ribs, ledges and broken faces to steep ground with grain or textures. Holds the whole canonical position of the local
+    /// origin and the radius of the ground in metres.</summary>
+    internal Vector4? TerrainCliffs { get; init; }
+
     /// <summary>The grain repeats after this distance in metres along each canonical axis.</summary>
     internal const int TerrainGrainPeriod = 256;
 
@@ -68,14 +77,46 @@ public readonly record struct RenderScene(
     /// <summary>Optional rain around the camera. Only the scene color output draws it.</summary>
     public RenderRain? Rain { get; init; }
 
+    /// <summary>Optional flashes of a storm. Only the scene color output draws them.</summary>
+    public RenderLightning? Lightning { get; init; }
+
+    /// <summary>Optional dust, sparks and chips. Only the scene color output draws them.</summary>
+    public RenderParticles? Particles { get; init; }
+
+    /// <summary>Optional jets behind engines. Only the scene color output draws them.</summary>
+    public RenderPlumes? Plumes { get; init; }
+
     /// <summary>Optional sea around the planet. Only the scene color output draws it.</summary>
     public RenderWater? Water { get; init; }
 
     /// <summary>Optional darkening of corners, gaps and contact lines. Only the scene color output draws it.</summary>
     public RenderAmbientOcclusion? AmbientOcclusion { get; init; }
 
+    /// <summary>Optional light between near surfaces. It takes the place of <see cref="AmbientOcclusion"/>. Only the scene color
+    /// output draws it.</summary>
+    public RenderNearLight? NearLight { get; init; }
+
+    /// <summary>Optional clouds of smoke. Only the scene color output draws them.</summary>
+    public RenderSmokes? Smokes { get; init; }
+
     /// <summary>Optional shade of the cloud layers of the sky on terrain and props.</summary>
     public RenderCloudShadows? CloudShadows { get; init; }
+
+    /// <summary>Optional wind in the props that have weights for it.</summary>
+    public RenderWind? PropWind { get; init; }
+
+    /// <summary>The image shows at most this many lamps. Of more, the weakest for the camera stay dark.</summary>
+    public const int MaximumVisibleLamps = RenderLampGrid.MaximumLamps;
+
+    /// <summary>At most this many lamps cast a shadow in one image.</summary>
+    public const int MaximumLampShadows = RenderLampShadow.Lamps;
+
+    /// <summary>A scene holds at most this many lamps, seen or not.</summary>
+    public const int MaximumLamps = RenderLampGrid.MaximumInputs;
+
+    /// <summary>Lights in an identity-world scene. They are values of this frame: a host that changes one passes a new array.
+    /// Empty keeps the picture without lamps.</summary>
+    public ImmutableArray<RenderLamp> Lamps { get; init; }
 
     /// <summary>Optional light of a planet on props with a material, and on others with <see cref="PropSunlight"/>.</summary>
     public RenderPlanetLight? PlanetLight { get; init; }
@@ -85,10 +126,22 @@ public readonly record struct RenderScene(
 
     internal bool IsValid => (TerrainMaterial is null || World.IsIdentity) &&
         (ShadowOrigin is null || (ShadowOrigin.Value.IsValid && Sunlight.HasValue && World.IsIdentity &&
-        Sunlight.Value.EyeRangeMeters == 0 && VerticalFieldOfView is >= 0.01f and <= 3.13f)) && (World.IsIdentity || Sunlight is not { EyeRangeMeters: > 0 }) && (Sunlight is null || Sunlight.Value.IsValid) && (Fog is null || Fog.Value.IsValid) && (Rain is null || Rain.Value.IsValid) && (CloudShadows is null || CloudShadows.Value.IsValid) && (Water is null || Water.Value.IsValid) && (PropGroundReflectance is not { } reflectance || RenderFrame.IsColor(new(reflectance, 1))) && (PlanetLight is null || PlanetLight.Value.IsValid) && IsAffine(World) && IsRigid(View) && RenderFrame.IsColor(Tint) &&
+        Sunlight.Value.EyeRangeMeters == 0 && VerticalFieldOfView is >= 0.01f and <= 3.13f)) && (World.IsIdentity || Sunlight is not { EyeRangeMeters: > 0 }) && (Sunlight is null || Sunlight.Value.IsValid) && (Fog is null || Fog.Value.IsValid) && (Rain is null || Rain.Value.IsValid) && (CloudShadows is null || CloudShadows.Value.IsValid) && (Water is null || Water.Value.IsValid) && (PropGroundReflectance is not { } reflectance || RenderFrame.IsColor(new(reflectance, 1))) && (PropWind is null || PropWind.Value.IsValid) && HasValidLamps() && (PlanetLight is null || PlanetLight.Value.IsValid) && IsAffine(World) && IsRigid(View) && RenderFrame.IsColor(Tint) &&
         VerticalFieldOfView > 0 && VerticalFieldOfView < MathF.PI &&
         NearPlane > 0 && FarPlane > NearPlane && float.IsFinite(FarPlane) && HasFiniteProjection() &&
-        (AmbientOcclusion is null || AmbientOcclusion.Value.IsValid);
+        (AmbientOcclusion is null || AmbientOcclusion.Value.IsValid) && (NearLight is null || NearLight.Value.IsValid);
+
+    private bool HasValidLamps()
+    {
+        if (Lamps.IsDefaultOrEmpty)
+            return true;
+        if (!World.IsIdentity || Lamps.Length > MaximumLamps)
+            return false;
+        foreach (ref readonly var lamp in Lamps.AsSpan())
+            if (!lamp.IsValid)
+                return false;
+        return true;
+    }
 
     private bool HasFiniteProjection()
     {
@@ -131,12 +184,15 @@ public readonly record struct RenderFrame(ulong Sequence, Vector4 ClearColor, Re
     /// <summary>Optional sky, including for frames that hold terrain publication.</summary>
     public RenderSky? Sky { get; init; }
 
+    /// <summary>Optional last steps before the display. Only the scene color output runs them.</summary>
+    public RenderImage? Image { get; init; }
+
     /// <summary>Optional 64-hex digest of the host capture sidecar. Diagnostic correlation only;
     /// this is not proof authority and does not change validation or rendering.</summary>
     public string? OrbitalCaptureBinding { get; init; }
 
     /// <summary>Checks frame values independently of admission and sequence history.</summary>
-    public bool IsValid => Sequence != 0 && IsColor(ClearColor) && (Sky is null || Sky.Value.IsValid) && (Scene is null || Scene.Value.IsValid);
+    public bool IsValid => Sequence != 0 && IsColor(ClearColor) && (Sky is null || Sky.Value.IsValid) && (Image is null || Image.Value.IsValid) && (Scene is null || Scene.Value.IsValid);
 
     internal static bool IsColor(Vector4 value) =>
         value.X is >= 0 and <= 1 && value.Y is >= 0 and <= 1 &&
