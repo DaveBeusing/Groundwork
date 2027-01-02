@@ -150,6 +150,22 @@ public sealed class SceneOutputLightningTests
         Assert.AreEqual(RenderLoadAction.Load, lightning.Outputs.Single().Load);
         Assert.IsFalse(GpuPassPlan.TryCreate(shape with { Lightning = true, Rain = false, SceneColor = false }, out _));
     }
+
+    [TestMethod]
+    public void SceneOutputPassesAreObservedOneByOneUpToTheLastId()
+    {
+        Assert.IsLessThanOrEqualTo(64, GpuPassPlan.LastPassId, "One bit for each pass.");
+        foreach (var drawn in new[] { 1, GpuPassPlan.LastPassId })
+        {
+            var diagnostics = new ResourceDiagnostics();
+            diagnostics.BeginDraw(1, 1);
+            diagnostics.BeginPass(new((uint)drawn));
+            diagnostics.Signal(1, draw: true);
+            Assert.IsTrue(diagnostics.TryRead(out var snapshot));
+            for (var id = 1; id <= GpuPassPlan.LastPassId; id++)
+                Assert.AreEqual(id == drawn, snapshot.TryGetPass(new((uint)id), out _), $"Pass {id}");
+        }
+    }
 }
 
 public sealed partial class PresentationSmokeTests
