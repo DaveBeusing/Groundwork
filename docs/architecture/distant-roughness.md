@@ -34,7 +34,10 @@ inputs and both numbers.
 | Light over all directions after | 0.87 to 0.98 times | 0.98 to 1.01 times |
 | False change between two frames | 15 % of before | 13 % of before |
 
-**Limits.** One round lobe cannot repeat the shape of every highlight. Strong bumps lose up to 13 % of their light at a
-slanted view, and the faint rim far from the middle can be too bright or too dark. Stretched footprints at a flat view
-count as round. Ground textures and the procedural grain have no highlight yet and need their own step, see [issue
+**Limits.** One round lobe cannot repeat the shape of every highlight. The table ends at a slant of 46 degrees. Distant
+ground is mostly seen flatter: at 69 degrees, strong bumps lose about 24 % of their light and ice 3 to 9 %. A part of it
+may belong to the comparison, which knows no bumps that hide each other. No other roughness keeps both the light and the
+middle, so a better match needs a change of the shader. The 3 % that issue 628 asks for stay open for rock. The faint
+rim far from the middle can be too bright or too dark. Stretched footprints at a flat view count as round. Ground
+textures and the procedural grain have no highlight yet and need their own step, see [issue
 628](https://github.com/DaveBeusing/Groundwork/issues/628).
