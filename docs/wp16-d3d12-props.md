@@ -10,6 +10,8 @@ Each frame reserves space for all possible visible references within the 2 MiB u
 
 The renderer tests cover grouped color and depth, rebase without new mesh or instance payload, residency saturation, asset upload deferral, and pixel readback from the first Present after a live terrain edit. The Windows workflow requires the WARP instancing readback. The full WP16 performance gate, prop-specific resize and device-loss qualification, and the WYU vegetation route remain open.
 
+An optional preview [skips props behind the ground](architecture/hidden-props.md).
+
 ## Packed selection
 
 Prop streams use packed frame selection. `GROUNDWORK_WP16_PACKED_SELECTION=0` restores the per-instance selection for streams created afterwards. Each staged cell also keeps its translations and scales as columns grouped by model, about 21 bytes per instance. The bounding box of each cell's instances of one model decides visibility and LOD for all of them at once. Only where that box crosses a frustum plane, the range or an LOD distance does a frame evaluate instances, four at a time. It writes only the references that differ from the last frame and skips cells whose selection, position in the table, payload and offset are unchanged. Selection, order, LOD state, upload accounting and draws match the per-instance selection. The additional memory is charged against the existing CPU limit. A stream that fits this limit only without it keeps the per-instance selection.

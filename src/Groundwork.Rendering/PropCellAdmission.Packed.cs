@@ -15,6 +15,9 @@ namespace Groundwork.Rendering;
 public sealed partial class PropCellAdmission
 {
     private const int Lanes = 4;
+    private const float HorizonPadding = 0.01f;
+    // A new terrain window turns the axes of every box. The cells above this limit wait for the next frame and stay visible.
+    private const int HorizonBoxesPerFrame = 8192;
 
     private readonly record struct PackedRun(int Model, int Start, int End);
 
@@ -42,6 +45,9 @@ public sealed partial class PropCellAdmission
         internal long WrittenStamp;
         internal int[]? WrittenPayload;
         internal Vector128<uint> WrittenOffset;
+        // The box of all props from the cell's origin in the axes of a horizon, with the radius of every model.
+        internal GroundFrame? HorizonFrame;
+        internal Vector3 HorizonMinimum, HorizonMaximum;
 
         internal PackedCell(Instance[] instances, int models, bool blend)
         {
@@ -105,6 +111,25 @@ public sealed partial class PropCellAdmission
             return (minimum, maximum);
         }
 
+        internal void MeasureHorizonBox(GroundFrame frame, ReadOnlySpan<PackedModel> models)
+        {
+            var (minimum, maximum) = (new Vector3(float.PositiveInfinity), new Vector3(float.NegativeInfinity));
+            foreach (ref readonly var run in Runs.AsSpan())
+            {
+                // Rounding of a position stays below a millimetre.
+                var radius = (float)models[run.Model].Radius * 1.0001f;
+                for (var i = run.Start; i < run.End; i++)
+                {
+                    var place = new Vector3(Columns[i], Columns[Stride + i], Columns[2 * Stride + i]);
+                    place = new(Vector3.Dot(place, frame.East), Vector3.Dot(place, frame.North), Vector3.Dot(place, frame.Up));
+                    var reach = new Vector3(Columns[3 * Stride + i] * radius + HorizonPadding);
+                    minimum = Vector3.Min(minimum, place - reach);
+                    maximum = Vector3.Max(maximum, place + reach);
+                }
+            }
+            (HorizonFrame, HorizonMinimum, HorizonMaximum) = (frame, minimum, maximum);
+        }
+
         internal long ArrayBytes => (long)(Columns.Length + Index.Length) * 4 +
             (long)Runs.Length * (Unsafe.SizeOf<PackedRun>() + Unsafe.SizeOf<PackedBounds>() + Unsafe.SizeOf<PackedPlacement>()) +
             (3L * Near.Length + WrittenBlend.Length) * sizeof(ulong);
@@ -163,10 +188,14 @@ public sealed partial class PropCellAdmission
     private static int Words(int instances) => (instances + 63) >> 6;
 
     /// <summary>Select the frame's visible instances and LODs without materializing records.</summary>
-    /// <remarks>The result stays valid for WriteFrameReferences until the next selection or owner mutation.</remarks>
+    /// <param name="horizon">Skips every cell that the ground hides from this eye, except the required one.</param>
+    /// <remarks>The result stays valid for WriteFrameReferences until the next selection or owner mutation.
+    /// A hidden cell keeps its near flags up to date, like a cell outside the view.</remarks>
     internal int SelectFramePacked(PropPoint eye, ReadOnlySpan<PropFrustumPlane> frustum, PropCellKey? required,
-        out bool requiredIncluded, ulong blended = 0)
+        out bool requiredIncluded, ulong blended = 0, GroundHorizon? horizon = null)
     {
+        (HiddenCells, HiddenInstances) = (0, 0);
+        var boxes = HorizonBoxesPerFrame;
         var packed = _packed ?? throw new InvalidOperationException("Packed prop selection is not enabled.");
         var frame = ActiveFrame();
         if (!eye.IsValid || frustum.Length != 6)
@@ -210,6 +239,13 @@ public sealed partial class PropCellAdmission
             var radius = replacing ? cell.StagedRadius : cell.Radius;
             var cellVisible = Classify(center, radius, frustum, out var planes);
             var (allFar, outOfRange) = CellDistance(center, radius);
+            if (cellVisible && !outOfRange && horizon?.Frame is { } axes && cell.Key != required &&
+                IsHidden(columns, center, horizon, axes, packed.Models, ref boxes))
+            {
+                cellVisible = false;
+                HiddenCells++;
+                HiddenInstances += columns.Index.Length;
+            }
             if (allFar && (!cellVisible || outOfRange))
                 continue;
             var count = 0;
@@ -242,6 +278,25 @@ public sealed partial class PropCellAdmission
         frame.Selected = true;
         frame.Packed = true;
         return total;
+    }
+
+    /// <summary>Cells in the view that the last packed selection skipped because the ground hides them.</summary>
+    internal int HiddenCells { get; private set; }
+    /// <summary>All props of these cells, also those beyond their range.</summary>
+    internal int HiddenInstances { get; private set; }
+
+    private static bool IsHidden(PackedCell cell, PropPoint center, GroundHorizon horizon, GroundFrame axes,
+        ReadOnlySpan<PackedModel> models, ref int boxes)
+    {
+        if (cell.HorizonFrame != axes)
+        {
+            if (boxes <= 0)
+                return false;
+            boxes -= cell.Index.Length;
+            cell.MeasureHorizonBox(axes, models);
+        }
+        var place = axes.Project(center);
+        return horizon.Hides(place + cell.HorizonMinimum, place + cell.HorizonMaximum);
     }
 
     // Upper bound on every instance distance, with the same rounding allowance as CellDistance.
