@@ -293,7 +293,7 @@ when reusing the same committed terrain and origin.
    must have presented an orbital scene in the same window and settled, and the
    new renderer must not have accepted a frame. No terrain of an older view can
    then be visible. The hold confirms the view without a Present and records no
-   presented frame.
+   presented frame. A changed interface can repeat that image below itself.
    While terrain is the last image of a renderer, `TryHoldTerrainImage` can replace
    the mask of a view change in the same way. The window keeps the pixels of
    the previous view until the next registered content frame. They are only an
