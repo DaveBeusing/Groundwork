@@ -49,6 +49,14 @@ public readonly record struct VolumeCamera(VolumeViewIdentity View, PlanetVector
     /// the vertex color scales them too. Strong colors show as mineral in gray rock.</summary>
     public bool TerrainRock { get; init; }
 
+    /// <summary>Radius of the planet at the foot of its mountains in metres, from 1 to <see cref="MaximumCliffRadiusMeters"/>.
+    /// Adds ribs, ledges and broken faces of 3 to 50 m to steep ground, so that distant walls look like rock. Zero adds none.
+    /// Needs <see cref="TerrainGrain"/>. The opacity of the vertex color scales them too. A light at the eye shows none.</summary>
+    public float TerrainCliffRadiusMeters { get; init; }
+
+    /// <summary>A larger planet leaves too few digits for places on its walls.</summary>
+    public const float MaximumCliffRadiusMeters = 65_536;
+
     /// <summary>Optional rain around the camera. Only the scene color output draws it.</summary>
     public RenderRain? Rain { get; init; }
 
@@ -347,7 +355,8 @@ public sealed partial class D3D12Renderer
     /// <param name="distantIncluded">True when the staged geometry draws the sheet. The sheet is left out when it
     /// surrounds another window, its color is refused, or the generation's remaining credits cannot hold it with
     /// the same appearance as the near terrain. Near terrain is then staged exactly as without the sheet.</param>
-    /// <remarks>Unqualified opt-in preview. The sheet is drawing data only: collision, publication, fine coverage
+    /// <remarks>Unqualified opt-in preview. A sheet with its own surface, see <see cref="PlanetDistantTerrain.WithSurface"/>, keeps
+    /// those colors, and the color policy is not asked for it. The sheet is drawing data only: collision, publication, fine coverage
     /// and near-clearance proofs keep using the near meshes. Raise <see cref="VolumeCamera.FarPlane"/> to see it.</remarks>
     public MeshReplacementSubmissionResult TryStageVolumeTerrain(ulong generation, NorthGroundFogFootprint? groundFog,
         PlanetDistantTerrain distant, out bool distantIncluded)
@@ -577,6 +586,9 @@ public sealed partial class D3D12Renderer
         frame = default;
         if (camera.View.Frame.Revision == 0)
             return false;
+        var cliffs = camera.TerrainCliffRadiusMeters;
+        if (cliffs is not (0 or (>= 1 and <= VolumeCamera.MaximumCliffRadiusMeters)))
+            return false;
         Vector3 local;
         try
         {
@@ -610,6 +622,9 @@ public sealed partial class D3D12Renderer
             TerrainGrainOffset = camera is { TerrainGrain: true, Sunlight: not null, TerrainMaterial: null }
                 ? GrainOffset(camera.View.Frame.Origin) : null,
             TerrainRock = camera.TerrainRock,
+            TerrainCliffs = cliffs > 0 && camera is { TerrainGrain: true, Sunlight: { EyeRangeMeters: 0 }, TerrainMaterial: null }
+                ? new((float)camera.View.Frame.Origin.X, (float)camera.View.Frame.Origin.Y, (float)camera.View.Frame.Origin.Z, cliffs)
+                : null,
         }) { Sky = camera.Sky };
         return frame.IsValid;
     }
@@ -754,7 +769,7 @@ public sealed partial class D3D12Renderer
             var vertex = next % VolumeTrianglesPerMesh * 3;
             if (known is not null && known.TryFind(next, ref run, out var packed, out var source))
                 CopyVolumeTriangle(mesh, triangle, packed, source * 3, batch, vertex, origin);
-            else if (!WriteVolumeTriangle(mesh, triangle, batch, vertex, origin, colorEvaluator))
+            else if (!WriteVolumeTriangle(mesh, triangleIndex - 1, batch, vertex, origin, colorEvaluator))
                 return false;
         }
         return true;
@@ -783,10 +798,12 @@ public sealed partial class D3D12Renderer
             packed.TerrainAppearance.Slice(source, 3).CopyTo(batch.Appearance.AsSpan(vertex));
     }
 
-    private static bool WriteVolumeTriangle(PlanetVolumeMesh mesh, in VolumeTriangle triangle, in VolumeBatch batch, int vertex,
+    private static bool WriteVolumeTriangle(PlanetVolumeMesh mesh, int place, in VolumeBatch batch, int vertex,
         PlanetLocalFrame origin, VolumeTerrainSurfaceEvaluator? colorEvaluator)
     {
         var (positions, indices, colors, normals, appearance) = batch;
+        ref readonly var triangle = ref mesh.Triangles[place];
+        var own = !mesh.Colors.IsEmpty;
         if (!WriteVertex(triangle.A, vertex) ||
             !WriteVertex(triangle.B, vertex + 1) ||
             !WriteVertex(triangle.C, vertex + 2))
@@ -809,6 +826,12 @@ public sealed partial class D3D12Renderer
             positions[index] = origin.ToLocal(position);
             indices[index] = (uint)index;
             normals[index] = PackedTerrainNormal.Encode(source.Normal);
+            if (own)
+            {
+                // Distant ground with its own surface. Terrain is always opaque, and the top byte is the strength of the fine structure.
+                colors[index] = mesh.Colors[3 * place + index - vertex];
+                return true;
+            }
             if (colorEvaluator is null)
             {
                 colors[index] = (source.Material % 3) switch
