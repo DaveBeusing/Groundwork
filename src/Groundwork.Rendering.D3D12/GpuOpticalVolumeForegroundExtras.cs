@@ -25,6 +25,9 @@ internal sealed unsafe partial class GpuDevice
     private static bool GroundCompletesScene(D3D12Renderer.DistantTerrainBounds? distant, in OpticalRasterRays rays,
         in RenderScene scene) => distant?.CompletesScene(new(rays.Eye.X, rays.Eye.Y, rays.Eye.Z), scene.FarPlane) == true;
 
+    // Ground to the horizon proves every distance, so the composite covers the whole replay below it.
+    private bool _foregroundCoversWholeGround;
+
     private bool TryPrepareVolumeForegroundExtras(GpuTarget target, in RenderFrame frame,
         D3D12Renderer owner, in VolumeOpticalAdmission admission,
         out D3D12VolumeOpticalAdmissionReason reason)
@@ -46,7 +49,7 @@ internal sealed unsafe partial class GpuDevice
         reason = D3D12VolumeOpticalAdmissionReason.CurrentSourceUnavailable;
         if (!owner.TryReadCurrentOpticalCoverage(frame, out var actual, out var distant) ||
             !ReferenceEquals(actual, coverage)) return false;
-        var completesScene = GroundCompletesScene(distant, admission.Rays, scene);
+        var completesScene = _foregroundCoversWholeGround = GroundCompletesScene(distant, admission.Rays, scene);
         // The pass plan already left out the replayed world for the ground that was current then.
         if (_compositeOwnsOpaque && !completesScene) return false;
         if (distant is not null)

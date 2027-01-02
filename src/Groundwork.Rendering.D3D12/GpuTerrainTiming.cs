@@ -27,6 +27,7 @@ internal readonly record struct SkyGpuTiming(double FrameMicroseconds, double Sk
     internal double SmokeMicroseconds { get; init; }
     internal double ParticlesMicroseconds { get; init; }
     internal double PlumesMicroseconds { get; init; }
+    internal double HazeMicroseconds { get; init; }
     internal double InterfaceMicroseconds { get; init; }
     /// <summary>Map of the cloud shadow with the noise of the clouds, which the composite then finds ready.</summary>
     internal double CloudShadowMicroseconds { get; init; }
@@ -127,6 +128,8 @@ internal sealed unsafe partial class GpuDevice
         internal uint ParticlesEnd;
         internal uint PlumesStart;
         internal uint PlumesEnd;
+        internal uint HazeStart;
+        internal uint HazeEnd;
         internal uint WaterStart;
         internal uint WaterEnd;
         internal uint OcclusionStart;
@@ -171,7 +174,7 @@ internal sealed unsafe partial class GpuDevice
             MeasuresPassEdges = measurePassEdges;
             MeasuresComputeEdges = measureComputeEdges;
 
-            var queryCount = measureSky ? ShadowQueryCount + 36 : measureShadows ? ShadowQueryCount : TerrainQueryCount;
+            var queryCount = measureSky ? ShadowQueryCount + 38 : measureShadows ? ShadowQueryCount : TerrainQueryCount;
             if (measurePassEdges)
                 queryCount += 2;
             if (measureComputeEdges)
@@ -304,6 +307,7 @@ internal sealed unsafe partial class GpuDevice
                     ImageMicroseconds = layout.ImageStart == 0 ? 0 : Microseconds(ticks, layout.ImageStart, layout.ImageEnd),
                     ParticlesMicroseconds = layout.ParticlesStart == 0 ? 0 : Microseconds(ticks, layout.ParticlesStart, layout.ParticlesEnd),
                     PlumesMicroseconds = layout.PlumesStart == 0 ? 0 : Microseconds(ticks, layout.PlumesStart, layout.PlumesEnd),
+                    HazeMicroseconds = layout.HazeStart == 0 ? 0 : Microseconds(ticks, layout.HazeStart, layout.HazeEnd),
                     InterfaceMicroseconds = layout.InterfaceStart == 0 ? 0 : Microseconds(ticks, layout.InterfaceStart, layout.InterfaceEnd),
                     LightningMicroseconds = (layout.LightningStart == 0 ? 0 : Microseconds(ticks, layout.LightningStart, layout.LightningEnd)) +
                         (layout.GroundLightningStart == 0 ? 0 : Microseconds(ticks, layout.GroundLightningStart, layout.GroundLightningEnd)),

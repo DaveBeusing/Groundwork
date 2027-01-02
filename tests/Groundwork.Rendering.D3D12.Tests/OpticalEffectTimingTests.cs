@@ -22,7 +22,8 @@ public sealed partial class PresentationSmokeTests
         double MedianSmokeMicroseconds, double MedianImageMicroseconds,
         double MedianParticlesMicroseconds,
         double MedianPlumesMicroseconds,
-        double MedianLampShadowMicroseconds);
+        double MedianLampShadowMicroseconds,
+        double MedianHazeMicroseconds);
 
     [TestMethod, TestCategory("WindowsDesktopSmoke")]
     public async Task OpticalEffectGpuTimings()
@@ -51,7 +52,7 @@ public sealed partial class PresentationSmokeTests
             Assert.AreEqual("warp", report.RootElement.GetProperty("adapterKind").GetString());
             var timings = report.RootElement.GetProperty("timings").EnumerateArray().ToArray();
             // Five globe views include temporal layers; closed ice, lake, grain and cliffs add four rows.
-            Assert.HasCount(51 + 5 * 4 + 4, timings);
+            Assert.HasCount(53 + 5 * 4 + 4, timings);
             foreach (var timing in timings)
             {
                 var effect = timing.GetProperty("Effect").GetString()!;
@@ -71,6 +72,7 @@ public sealed partial class PresentationSmokeTests
                 Assert.AreEqual(effect.Contains("smoke", StringComparison.Ordinal), timing.GetProperty("MedianSmokeMicroseconds").GetDouble() > 0, effect);
                 Assert.AreEqual(effect.Contains("water", StringComparison.Ordinal),
                     timing.GetProperty("MedianWaterMicroseconds").GetDouble() > 0, effect);
+                Assert.AreEqual(effect.EndsWith("-haze", StringComparison.Ordinal), timing.GetProperty("MedianHazeMicroseconds").GetDouble() > 0, effect);
                 Assert.AreEqual(effect.StartsWith("layers-particles", StringComparison.Ordinal), timing.GetProperty("MedianParticlesMicroseconds").GetDouble() > 0, effect);
                 Assert.AreEqual(effect is "ground-occlusion" or "ground-near-light", timing.GetProperty("MedianOcclusionMicroseconds").GetDouble() > 0, effect);
                 Assert.AreEqual(effect == "ground-temporal", timing.GetProperty("MedianTemporalMicroseconds").GetDouble() > 0, effect);
@@ -270,7 +272,7 @@ public sealed partial class PresentationSmokeTests
             frames,
             debugLayerAndDred = warp,
             stableClock,
-            scope = "OpticalComposite pass, Rain pass, Lightning pass, Smoke pass, Particles pass, Plumes pass, water passes, ambient occlusion passes, temporal anti-aliasing passes, output pass with its image steps and last terrain pass, GPU timestamps",
+            scope = "OpticalComposite pass, Rain pass, Lightning pass, Smoke pass, Particles pass, Plumes pass, SkyHaze pass, water passes, ambient occlusion passes, temporal anti-aliasing passes, output pass with its image steps and last terrain pass, GPU timestamps",
             timings,
         }, OpticalTimingJson));
 
@@ -299,7 +301,8 @@ public sealed partial class PresentationSmokeTests
                     Percentile(samples[index], .5, value => value.ImageMicroseconds),
                     Percentile(samples[index], .5, value => value.ParticlesMicroseconds),
                     Percentile(samples[index], .5, value => value.PlumesMicroseconds),
-                    Percentile(samples[index], .5, value => value.LampShadowMicroseconds)));
+                    Percentile(samples[index], .5, value => value.LampShadowMicroseconds),
+                    Percentile(samples[index], .5, value => value.HazeMicroseconds)));
                 Console.WriteLine($"OPTICAL EFFECT {view} {names[index]}: {size.Width}x{size.Height}; median={median:0.0} us; " +
                     $"p95={p95:0.0} us; aboveAir={above:0.0} us; frames={samples[index].Count}");
             }
@@ -511,6 +514,7 @@ public sealed partial class PresentationSmokeTests
             new("image-exposure", air, Image: new() { AutoExposure = new(0) }),
             new("image-glow", air, Image: new() { Glow = .05f }),
             new("image", air, Image: new() { AutoExposure = new(0), Glow = .05f, Dither = true }),
+            new("air-haze", air with { Haze = new(0) }),
             new("clouds", clouds),
             new("clouds-reduced", WithReducedClouds(clouds)),
             new("clouds-reduced-water", WithReducedClouds(clouds), Water: true),
@@ -538,6 +542,7 @@ public sealed partial class PresentationSmokeTests
             new("aurora", air with { Aurora = natural.Aurora }),
             new("fog", air with { GroundFog = VisibleGroundFog }),
             new("ground", air, Ground: true),
+            new("ground-haze", air with { Haze = new(0) }, Ground: true),
             new("ground-grain", air, Ground: true, Grain: true),
             new("ground-rock", air, Ground: true, Grain: true, Rock: true),
             new("ground-textures", air, Ground: true, Grain: true, Textures: true),
