@@ -80,12 +80,11 @@ range. Reuse it for every generation with the same window, including edits.
   limit never removes triangles of the plain sheet. Without it the sheet is the same to the last bit as before.
 - **To the horizon:** the overload with a `PlanetHorizon` continues the sheet with patches of 16 by 16 cells on the six sides of
   a cube that is blown up to a sphere. A patch is halved while its error, seen from the window, is larger than one limit for
-  the whole view. The limit starts at 0.002 and grows until the patches fit `horizonTriangles`. The coarsest view needs 12,500
-  to 25,000 triangles on a planet with 8 km radius and sea and 50,000 to 67,500 with 65 km. A short sheet needs more, and so
-  does a field without a landscape recipe, because its highest and lowest ground are unknown: 66,560 on a planet with 4 km radius
+  the whole view. The limit starts at 0.002 and grows until the patches fit `horizonTriangles`. The coarsest view needs 13,000
+  to 29,000 triangles on a planet with 8 km radius and sea and 43,000 to 64,000 with 65 km. A short sheet needs more, and so
+  does a field without a landscape recipe, because its highest and lowest ground are unknown: 47,000 to 56,000 on a planet with 4 km radius
   around a sheet of 400 m. With fewer there is no ground beyond the sheet and `ReachesHorizon` is false. Patches below the curve of
-  the planet are left out, and with `hasSea` also those below the sea. Strips hang down from their edges and close the gaps
-  between levels, and the first cells lie below the edge of the sheet. Patches do not depend on the window. Keep one
+  the planet are left out, and with `hasSea` also those below the sea. The first cells lie below the edge of the sheet. Patches do not depend on the window. Keep one
   `PlanetHorizon` for each field, and the next window reuses them. Without it nothing changes. The far plane has to reach
   the farthest vertex. Depth is stored without a reversed range, so at 4 km with a near plane of 8 cm one step is about 12 m
   ([#633](https://github.com/DaveBeusing/Groundwork/issues/633)).
@@ -95,7 +94,13 @@ range. Reuse it for every generation with the same window, including edits.
   the window, so no shader takes part. On three walks of 24 windows, 32 cells apart, with 120,000 triangles, 0.15 % of the places
   beyond the sheet moved by more than one pixel between two windows, 6.3 at most. Now it is one place in 27,000, by 1.01.
   Normals turned by 12.5 degrees at p99.9 and now by 3.1. The mean error rises from 0.22 to 0.26 pixels, because patches in between are less exact.
-  Neighbours of the same level can have different shares, so their edges no longer always match. The strips close these gaps too.
+- **Exact edges:** patches that share a side differ by at most one level, and a wider one is divided if need be. Its parts then keep its
+  shape. Where patches meet, all take the largest share among them, and beside a wider patch the finer one has its shape and leaves out
+  every second vertex. So each edge has the same two vertices on both sides, to the last bit, also between two sides of the cube.
+  Strips that hang down from the edges are not needed. Their triangles go to the ground: with 120,000 triangles the mean error at eight
+  places falls from 0.187 to 0.174 pixels and at p95 from 0.69 to 0.62.
+  When a neighbour changes its level, the first row of cells is cut in another way at once. In a review with windows half a cell apart
+  that moved single places by up to 1.27 pixels.
 - **Join:** the sheet reaches a few metres under the edge of the window. Cells that touch the window lie one cell
   below the landform, so near terrain covers them and no gap opens.
   Within two cells of the height of the sea or a lake they lie only half that height below it, and at least a tenth of a

@@ -187,8 +187,7 @@ public sealed class PlanetHorizonTests
                 var (a, b) = (corners.B.Position - corners.A.Position, corners.C.Position - corners.A.Position);
                 var p = Vector3.Cross(directions[index], b);
                 var size = Vector3.Dot(a, p);
-                // Strips stand on edge.
-                if (Math.Abs(size) <= .15f * Vector3.Cross(a, b).Length())
+                if (size == 0)
                     continue;
                 var t = centre - corners.A.Position;
                 var q = Vector3.Cross(t, a);
@@ -200,6 +199,50 @@ public sealed class PlanetHorizonTests
             result[index] = (highest, normal);
         }
         return result;
+    }
+
+    // Where two patches meet, each edge of a triangle must run back along another one, to the last bit. Elsewhere the ground ends.
+    [TestMethod]
+    public void EdgesOfPatchesMatchExactly()
+    {
+        var horizon = new PlanetHorizon(Ground, hasSea: true);
+        // The last three lie at edges and at a corner of the cube.
+        var windows = Windows(6).Select(static pair => pair.Window).Concat(new[] { (1, 1, .2), (.3, -1, 1), (1d, 1d, 1d) }.Select(static point =>
+        {
+            var length = Math.Sqrt(point.Item1 * point.Item1 + point.Item2 * point.Item2 + point.Item3 * point.Item3);
+            (double, double, double) direction = (point.Item1 / length, point.Item2 / length, point.Item3 / length);
+            return Window(At(direction, Radius + Math.Max(0, Ground.SampleDistantElevation(At(direction, Radius))) + 2));
+        }));
+        int paired = 0, ends = 0;
+        foreach (var window in windows)
+        foreach (var budget in new[] { 30_000, 120_000 })
+        {
+            var whole = PlanetDistantTerrain.Build(horizon, window, Range, 0, budget);
+            Assert.IsTrue(whole.ReachesHorizon);
+            var edges = new HashSet<(Vector3 From, Vector3 To)>();
+            foreach (ref readonly var triangle in whole.Mesh.Triangles[whole.SheetTriangles..])
+                foreach (var edge in new[] { (triangle.A.Position, triangle.B.Position), (triangle.B.Position, triangle.C.Position), (triangle.C.Position, triangle.A.Position) })
+                    Assert.IsTrue(edges.Add(edge), $"Two triangles on the same side of {edge}.");
+            // Below the sheet the ground ends too, in no order.
+            var centre = new Vector3(-whole.Mesh.Origin.X, -whole.Mesh.Origin.Y, -whole.Mesh.Origin.Z);
+            var up = Vector3.Normalize(new(window.Camera.X, window.Camera.Y, window.Camera.Z));
+            bool Below(Vector3 point) => Vector3.Cross(point - centre, up).Length() / Vector3.Dot(point - centre, up) * Radius < Range;
+            var single = edges.Where(edge => !edges.Contains((edge.To, edge.From)) && !(Below(edge.From) && Below(edge.To))).ToArray();
+            (paired, ends) = (paired + edges.Count - single.Length, ends + single.Length);
+            // A gap has two sides, which run against each other and seen from above lie on each other.
+            var above = Array.ConvertAll(single, edge => (From: Vector3.Normalize(edge.From - centre) * (float)Radius, To: Vector3.Normalize(edge.To - centre) * (float)Radius));
+            for (var first = 0; first < above.Length; first++)
+            for (var second = 0; second < above.Length; second++)
+            {
+                var (along, other, middle) = (above[first].To - above[first].From, above[second].To - above[second].From, (above[first].From + above[first].To) / 2);
+                if (Vector3.Dot(along, other) > -.8f * along.Length() * other.Length())
+                    continue;
+                var nearest = above[second].From + other * Math.Clamp(Vector3.Dot(middle - above[second].From, other) / other.LengthSquared(), 0, 1);
+                Assert.IsGreaterThan(.2f * along.Length(), Vector3.Distance(middle, nearest), $"Gap between {single[first]} and {single[second]}.");
+            }
+        }
+        Console.WriteLine($"{paired} edges match, {ends} at the horizon and the sea");
+        Assert.IsGreaterThan(1_000_000, paired);
     }
 
     [TestMethod]
