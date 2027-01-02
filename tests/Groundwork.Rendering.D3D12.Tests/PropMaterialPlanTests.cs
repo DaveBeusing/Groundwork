@@ -51,6 +51,17 @@ public sealed partial class PropMaterialPlanTests
     }
 
     [TestMethod]
+    public void PropsThatReceiveShadowsDeclareBothMaps()
+    {
+        var shape = new GpuPassShape(64, 64, 64, true, false, true, false, ShadowPassKind.Draw, ShadowPassKind.Cached, true, false);
+        Assert.IsTrue(GpuPassPlan.TryCreate(shape, out var plain));
+        Assert.IsEmpty(plain!.Passes.Single(static pass => pass.Id == GpuPassPlan.Props).Inputs);
+        Assert.IsTrue(GpuPassPlan.TryCreate(shape with { PropsReceiveShadows = true }, out var plan));
+        Assert.HasCount(2, plan!.Passes.Single(static pass => pass.Id == GpuPassPlan.Props).Inputs);
+        Assert.IsFalse(GpuPassPlan.TryCreate(shape with { PropsReceiveShadows = true, Props = false }, out _));
+    }
+
+    [TestMethod]
     public void PropShadowsDeclareTheMaterialMapsOnlyOnDrawnShadowPasses()
     {
         var shape = Shape(terrain: false, fused: false) with { Near = ShadowPassKind.Draw, Far = ShadowPassKind.Cached };

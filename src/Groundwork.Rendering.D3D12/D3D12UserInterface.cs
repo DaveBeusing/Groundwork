@@ -6,6 +6,7 @@ namespace Groundwork.Rendering.D3D12;
 public sealed partial class D3D12Renderer
 {
     private InterfaceList? _userInterface;
+    private bool _userInterfaceSet;
     private bool _userInterfaceUnavailable;
 
     /// <summary>True when the device could not create the resources of the interface. The scene goes on without it, so the
@@ -20,6 +21,7 @@ public sealed partial class D3D12Renderer
     public void SetUserInterface(InterfaceList? list)
     {
         Volatile.Write(ref _userInterface, list);
+        Volatile.Write(ref _userInterfaceSet, true); // After the list, so the owner never sees it alone.
         // No work for a scene. Wake counts that.
         lock (_lifecycle)
             _wake?.Set();
