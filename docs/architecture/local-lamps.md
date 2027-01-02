@@ -86,3 +86,4 @@ of the lamp, and counts the maps that are drawn again.
 ## Not done yet
 
 - Water does not read the lamps.
+- Wet ground weakens the light of a lamp like that of the sun, but lamps have no reflection in puddles.
