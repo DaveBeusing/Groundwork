@@ -138,7 +138,8 @@ public sealed partial class PresentationSmokeTests
     }
 
     /// <summary>Difference in steps of the displayed 8-bit image. Depth must be the same.</summary>
-    private static (double Mean, int Percentile) CompareTemporalClouds(string name, OffscreenFrame full, OffscreenFrame actual)
+    private static (double Mean, int Percentile) CompareTemporalClouds(string name, OffscreenFrame full, OffscreenFrame actual,
+        bool groundOnly = false)
     {
         var histogram = new long[256];
         long total = 0, sum = 0;
@@ -146,6 +147,7 @@ public sealed partial class PresentationSmokeTests
         for (var x = 0; x < full.Width; x++)
         {
             Assert.AreEqual(full.DepthAt(x, y), actual.DepthAt(x, y));
+            if (groundOnly && full.DepthAt(x, y) == 1) continue;
             for (var channel = 0; channel < 3; channel++)
             {
                 var error = Math.Abs(full.ColorAt(x, y)[channel] - actual.ColorAt(x, y)[channel]);

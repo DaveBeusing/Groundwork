@@ -619,8 +619,8 @@ float4 OpticalPS(SkyVertex input) : SV_Target
     // No equal steps through dense layers: this march serves every pixel.
     float auroraEnd = min(farDistance, opaqueDistance);
 #if defined(TEMPORAL_CLOUDS)
-    // Clear pixels read clouds and air of the last four frames, where they are known.
-    [branch] if (opaque || !TryLoadTemporalClouds(pixel, media, passed))
+    // Clear pixels and the ground of an orbital globe read clouds and air of the last four frames, where they are known.
+    [branch] if (!TryLoadTemporalClouds(pixel, media, passed))
 #endif
     PackLayeredMedia(MarchLayeredClouds(eye, ray, rayLength, auroraEnd, AuroraDistance(eye, ray)), media, passed);
 #else
