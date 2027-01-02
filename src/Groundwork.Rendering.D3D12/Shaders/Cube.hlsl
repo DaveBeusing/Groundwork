@@ -197,6 +197,7 @@ float3 SnowGroundColor(float3 color, float3 local, float3 normal) { return color
 #include "TerrainGrain.hlsli"
 #include "TerrainCliffs.hlsli"
 #include "WetGround.hlsli"
+#include "BouncedLight.hlsli"
 
 // Light of the sky above, of the ground below and through leaves. The class PropSkyLight is the CPU reference and explains
 // the steps and the packed constants.
@@ -206,7 +207,7 @@ float2 SplitPropPair(float value)
     return float2(high, value - high * 4096);
 }
 
-float3 PropSkyLight(float3 normal, float leaf, float3 toLight, float3 direct, bool lamp)
+float3 PropSkyLight(float3 local, float3 normal, float leaf, float3 toLight, float3 direct, bool lamp)
 {
     float2 flat = (SplitPropPair(FogDepth.w) - 2047) / 2047;
     float3 up = float3(flat, 1 - abs(flat.x) - abs(flat.y));
@@ -215,6 +216,7 @@ float3 PropSkyLight(float3 normal, float leaf, float3 toLight, float3 direct, bo
     up = normalize(up);
     float3 root = float3(SplitPropPair(SunDirect.w), SunAmbient.w) / 4095;
     float3 ambient = lerp(8 * root * root, SunAmbient.rgb, 0.5 + 0.5 * dot(normal, up));
+    ambient = BouncedAmbient(local, normal, ambient);
     float facing = dot(normal, toLight);
     float3 front = saturate(facing);
     // A lamp at the eye lights only the seen side, so leaves share as much of it as that side takes.
@@ -292,7 +294,7 @@ float4 Shade(VertexOutput input, float visibility, float4 albedo)
             detail = normal;
             color.a = 1;
             float facing = saturate(8 * dot(surface, toLight));
-            color.rgb *= SunAmbient.rgb + direct * visibility * facing * saturate(dot(normal, toLight));
+            color.rgb *= BouncedAmbient(input.Local, normal, SunAmbient.rgb) + direct * visibility * facing * saturate(dot(normal, toLight));
         }
         else
 #endif
@@ -306,13 +308,14 @@ float4 Shade(VertexOutput input, float visibility, float4 albedo)
             [branch] if (route > 4)
             {
                 // Opaque props that take light from sky and ground set the lane to seven. Their opacity marks leaves.
-                color.rgb *= PropSkyLight(size > 0 ? plane * rsqrt(size) : 0, 1 - color.a, toLight, direct * visibility, range > 0);
+                color.rgb *= PropSkyLight(input.Local, size > 0 ? plane * rsqrt(size) : 0, 1 - color.a, toLight, direct * visibility, range > 0);
                 color.a = 1;
             }
             else
             {
+                float3 normal = size > 0 ? plane * rsqrt(size) : 0;
                 float light = size > 0 ? saturate(dot(plane, toLight) * rsqrt(size)) : 0;
-                color.rgb *= SunAmbient.rgb + direct * (light * visibility);
+                color.rgb *= BouncedAmbient(input.Local, normal, SunAmbient.rgb) + direct * (light * visibility);
             }
         }
         // Only sunlit terrain frames that ask for grain set this lane to two. The lanes behind it hold the offset.
@@ -333,10 +336,13 @@ float4 Shade(VertexOutput input, float visibility, float4 albedo)
             color.a = 1;
             // A tilted grain normal must not collect sunlight on a face that points away from the sun.
             float facing = saturate(8 * dot(surface, toLight));
-            color.rgb *= SunAmbient.rgb + direct * visibility * facing * saturate(dot(normal, toLight));
+            color.rgb *= BouncedAmbient(input.Local, normal, SunAmbient.rgb) + direct * visibility * facing * saturate(dot(normal, toLight));
         }
         else if (magnitude > 0)
-            color.rgb *= SunAmbient.rgb + direct * visibility * saturate(dot(input.Normal * rsqrt(magnitude), toLight));
+        {
+            float3 normal = input.Normal * rsqrt(magnitude);
+            color.rgb *= BouncedAmbient(input.Local, normal, SunAmbient.rgb) + direct * visibility * saturate(dot(normal, toLight));
+        }
         else
             color.rgb *= SunAmbient.rgb;
         color.a = cliffs ? 1 : color.a;

@@ -99,6 +99,8 @@ $shaders = @(
     @{ EntryPoint = 'CloudColumnsCS'; Profile = 'cs_6_0'; Output = 'CloudColumns.cs.dxil'; Source = 'CloudNoise.hlsl'; Defines = $cloudNoiseDefines },
     @{ EntryPoint = 'CloudBulgesCS'; Profile = 'cs_6_0'; Output = 'CloudBulges.cs.dxil'; Source = 'CloudNoise.hlsl'; Defines = $cloudNoiseDefines },
     @{ EntryPoint = 'CloudShadowCS'; Profile = 'cs_6_0'; Output = 'CloudShadow.cs.dxil'; Source = 'CloudShadow.hlsl'; Defines = $cloudNoiseDefines },
+    @{ EntryPoint = 'TraceCS'; Profile = 'cs_6_0'; Output = 'BouncedLight.cs.dxil'; Source = 'BouncedLight.hlsl' },
+    @{ EntryPoint = 'StoreCS'; Profile = 'cs_6_0'; Output = 'BouncedLightStore.cs.dxil'; Source = 'BouncedLight.hlsl' },
     @{ EntryPoint = 'WaterVS'; Profile = 'vs_6_0'; Output = 'Water.vs.dxil'; Source = 'Water.hlsl' },
     @{ EntryPoint = 'WaterPS'; Profile = 'ps_6_0'; Output = 'Water.ps.dxil'; Source = 'Water.hlsl' },
     @{ EntryPoint = 'WaterDepthPS'; Profile = 'ps_6_0'; Output = 'WaterDepth.ps.dxil'; Source = 'Water.hlsl' },

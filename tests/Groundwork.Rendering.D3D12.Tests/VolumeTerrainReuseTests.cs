@@ -258,6 +258,39 @@ public sealed partial class PresentationSmokeTests
         return (before, after, view.Frame);
     }
 
+    [TestMethod]
+    public async Task VolumeTerrainReuseKeepsTheBouncedLightOfTheGroundBefore()
+    {
+        using var run = new VolumeRun(editable: true, openFloor: true);
+        var (before, after, frame) = await EditForReuse(run, atLodBorder: false);
+        using (before)
+        using (after)
+        {
+            var first = PackForReuse(before.Meshes, frame, false, null);
+            first.AddBouncedSurface(null);
+            await first.BouncedSurface!.Ready;
+            var old = first.BouncedSurface.Read();
+            Assert.IsNotNull(old);
+
+            // An edit and another origin give new cells, and the old ones serve until then.
+            Assert.IsTrue(frame.TryRebase(new(96, 32, 0), out var moved));
+            var rebased = PackForReuse(after.Meshes, moved, false, first);
+            rebased.AddBouncedSurface(first);
+            Assert.IsNotNull(rebased.BouncedSurface!.Read());
+            await rebased.BouncedSurface.Ready;
+            var edited = rebased.BouncedSurface.Read();
+            Assert.IsNotNull(edited);
+            Assert.AreNotSame(old, edited);
+            Assert.IsNotEmpty(edited.Changed(old));
+            Assert.IsLessThan(edited.Bricks, edited.Changed(old).Count, "Ground that did not change keeps its cells.");
+
+            // The same triangles share the work.
+            var same = PackForReuse(after.Meshes, moved, false, rebased);
+            same.AddBouncedSurface(rebased);
+            Assert.AreSame(rebased.BouncedSurface, same.BouncedSurface);
+        }
+    }
+
     private static D3D12Renderer.VolumeTerrainPack PackForReuse(ReadOnlySpan<PlanetVolumeMesh> meshes, PlanetLocalFrame frame,
         bool appearance, D3D12Renderer.VolumeTerrainPack? previous)
     {
