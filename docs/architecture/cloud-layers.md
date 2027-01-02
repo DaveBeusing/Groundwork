@@ -83,6 +83,16 @@ the shadow of the others. Each long step stands for many metres. With sharp marg
 once more on the cloud beside them, as pale bands with an edge of their own. So the light samples of a closing deck see
 wider margins, by the level part of their step. Single heaps and storms keep sharp margins. The lattice cost is the same.
 
+## Shade on the ground
+
+`RenderScene.CloudShadows` is off by default. With it, terrain, props, water and ice receive only the share of the direct sunlight that the layers let through. `Strength` scales the effect. Ambient light stays as the caller sets it, so a caller that already dims its sunlight for an overcast sky must not count the clouds twice. A terrain color without separate sunlight holds its light already: `SunlightInColor` tells which share of it is direct. Glint, foam and ice follow the sunlight of the water. The light that deep water sends back loses the part that the sun has in it. A view below the surface has no shade. Without `CloudLayers` and `CloudLighting` in the sky, or without the optical volume, the ground keeps its full light.
+
+`CloudShadow.hlsl` writes one map in each frame, 640 KiB in five squares of 256 × 256 texels. Each square has texels twice as large as the one inside it. A texel stands for a place on the lowest cloud base and holds `exp(-(1 - g²) τ)` along the light through all layers, with the asymmetry g = 0.85 of the droplets: light that they turn by a small angle still counts as direct. Every layer takes 12 to 40 samples, 16 for each cell that the light crosses. Ground inside the layers fades towards full light at the highest top.
+
+The pass leaves out every texel that no ground in the image can read. Ground reads the place where its light passes the lowest base, so a texel serves the line from there along the light down to the lowest ground, and the ground above both ends inside the layers. If this area lies outside of one side of the image, the texel keeps its old value. The border of the last square is always written, because mountains behind it read it. This needs no state between frames and changes no visible pixel. A margin covers the filter and the middle of spray.
+
+All texels lie on a grid that is fixed to the planet, in powers of two of its radius. A moving camera adds texels at the border and never changes one in use. Neighbouring squares blend, and the finest one fades out before the texel size doubles, so neither a walk nor a climb shows a step. Only when the centre of the map crosses to another of the six charts, one around each planet axis, do all texels change at once. The centre lies where the light of the ground below the camera passes the clouds, so a low sun finds fine texels too.
+
 ## Shader twin
 
 `Shaders/CloudLayers.hlsli` repeats `CloudLayerField`. `CloudLayerConstants` holds its 160 bytes of input. The CPU field
@@ -97,7 +107,7 @@ percent, which is within the noise of that device.
 ## Not covered
 
 - Native D3D12 output and installed game use.
-- Shadows of clouds on terrain, rain below a cloud and lightning.
+- Shafts of light, softer ambient light below a deck, rain below a cloud and lightning.
 - Absorption by the drop size and colour of real clouds. All wavelengths have the same extinction.
 
 ## Sources

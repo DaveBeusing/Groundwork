@@ -197,6 +197,84 @@ public sealed partial class PresentationSmokeTests
     }
 
     [TestMethod]
+    [DataRow(false)]
+    [DataRow(true)]
+    public void WarpPropMaterialBlendGivesEveryPixelToOneMeshAndCastsOneShadow(bool material)
+    {
+        // The near mesh is red and the far mesh is green, at the same place. Between 10 and 20 m they share the pixels.
+        (double Distance, double Near)[] route = [(8, 1), (12, .8), (15, .5), (18, .2), (22, 0), (15, .5)];
+        var blended = Render(true);
+        var sharp = Render(false);
+        var previous = (Distance: 0.0, Image: blended[0].Image);
+        for (var step = 0; step < route.Length; step++)
+        {
+            var (distance, share) = route[step];
+            var (image, statistics) = blended[step];
+            var (expected, single) = sharp[step];
+            int near = 0, covered = 0;
+            for (var y = 0; y < 64; y++)
+                for (var x = 0; x < 64; x++)
+                {
+                    // Depth is the same for both meshes, so a missing pixel or a pixel of the background would show here.
+                    Assert.AreEqual(expected.DepthAt(x, y), image.DepthAt(x, y), $"Pixel {x},{y} at {distance} m.");
+                    if (!IsProp(expected, x, y))
+                    {
+                        // The wall behind it, with the shadow. Both meshes together cast the shadow of one.
+                        Assert.IsTrue(expected.ColorAt(x, y).SequenceEqual(image.ColorAt(x, y)), $"Wall {x},{y} at {distance} m.");
+                        continue;
+                    }
+                    Assert.IsTrue(IsProp(image, x, y));
+                    covered++;
+                    if (image.ColorAt(x, y)[0] > image.ColorAt(x, y)[1]) near++;
+                }
+            Assert.IsGreaterThan(image.ColorAt(6, 32)[0] + 40, (int)image.ColorAt(57, 32)[0], "The shadow lies left of the prop.");
+            Assert.IsGreaterThan(300, covered);
+            Assert.AreEqual(share, near / (double)covered, .06, $"{distance} m");
+            var both = share is not 0 and not 1;
+            Assert.AreEqual((both ? 2 : 1, both ? 2 : 1), (statistics.Draws, statistics.Instances));
+            Assert.AreEqual((1, 1), (single.Draws, single.Instances));
+            SavePropUvArtifact(image, $"warp-blend-{(material ? "material" : "ordinary")}-{step}");
+            if (distance == previous.Distance) AssertPropUvSamePixels(previous.Image, image);
+            if (step == 2) previous = (distance, image);
+        }
+        Assert.IsGreaterThan(blended[0].Statistics.ShadowInstances, blended[2].Statistics.ShadowInstances);
+
+        static bool IsProp(OffscreenFrame image, int x, int y) => Math.Abs(image.ColorAt(x, y)[0] - image.ColorAt(x, y)[1]) > 20;
+
+        (OffscreenFrame Image, D3D12PropStatistics Statistics)[] Render(bool blend)
+        {
+            var wall = PropShadowQuad(new(0, 0, -7), new(6, 0, 0), new(0, 6, 0));
+            using var f = new PropUvFixture(true, terrain: new([new(wall, Vector3.Zero)]), cells: world =>
+            {
+                var cells = new D3D12PropCells(new(1, 1, 1, 2, 2), 1, 42, 1, [new(new(1, 65_537, 2, 60, 10, 20), Quad(0xff0000ff), Quad(0xff00ff00))
+                {
+                    CastsShadow = true,
+                    BlendsMeshes = blend,
+                    NearAttributes = PropUvAttributes(.25f, 1),
+                    FarAttributes = PropUvAttributes(.75f, 1),
+                }], new D3D12PropFade(default, .1f));
+                cells.Publish(new(world, 1, 1, 1), [default]);
+                Assert.AreEqual(PropCellResult.Accepted, cells.TryRequest(default, 1, out var request));
+                Assert.AreEqual(PropCellResult.Accepted, cells.TryStage(request, new(0, 0, -5), [new(0, 0, Vector3.Zero, Quaternion.Identity, 1, uint.MaxValue)]));
+                return cells;
+            });
+            if (material) f.Publish(new(Vector3.One, 0, .8f, 1, Vector3.Zero, 1));
+            Draw(8); // The first frame prepares the pipelines.
+            return route.Select(step => (Draw(step.Distance), f.Props.ReadStatistics())).ToArray();
+
+            OffscreenFrame Draw(double distance) => f.DrawLit(material ? f.Capture() : null, camera => camera with
+            {
+                Position = new(0, 0, distance - 5),
+                FieldOfView = 2 * MathF.Atan(1.6f / (float)distance), // The prop keeps its size.
+                PropShadows = true,
+            });
+        }
+
+        static RenderMesh Quad(uint color) => RenderMesh.Create([new(-1, -1, 0), new(1, -1, 0), new(1, 1, 0), new(-1, 1, 0)], [0, 1, 2, 0, 2, 3],
+            [color, color, color, color]);
+    }
+
+    [TestMethod]
     public void WarpVolumeAuroraForegroundFadingPropsDiscardTheSamePixelsInBothPasses()
     {
         using var f = new PropUvFixture(true, varyingMaskUvs: true, foregroundReference: true, fade: TimeFade);

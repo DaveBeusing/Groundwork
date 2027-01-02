@@ -70,6 +70,60 @@ public sealed partial class PresentationSmokeTests
     }
 
     [TestMethod]
+    public void WarpGroundTexturesKeepTheBedsAndVeinsOfRock()
+    {
+        // ABGR. Orange stands for ore.
+        const uint gray = 0x808080, orange = 0x205090;
+        const int rock = 2, soil = 1;
+        var origin = PlanetLocalFrame.Create(default);
+        using var gpu = new GpuDevice(warp: true, enableDebugLayer: true, enableDred: true,
+            region: GroundWall(origin, GroundTextureSet.Plain), groundTextures: GroundSquares());
+        var (plain, changed) = Compare(rock, gray);
+        Assert.IsGreaterThan(4, changed, "Beds and cracks must show on textured rock.");
+        Assert.IsLessThan(0.02, Warmth(plain), "A texture alone keeps the color of this set.");
+        Assert.AreEqual(0, Compare(soil, orange).Changed, "Only rock has beds and veins.");
+        (plain, changed) = Compare(rock, orange);
+        Assert.IsGreaterThan(4, changed, "Veins must show on textured rock.");
+        Assert.IsGreaterThan(Warmth(plain) + 0.1, Warmth(Read(true)), "Strong colors must break up into veins.");
+        Assert.IsNull(gpu.CaptureDred());
+
+        // Mean difference that the structure of rock makes on one kind of ground.
+        (OffscreenFrame Plain, double Changed) Compare(int kind, uint color)
+        {
+            var old = gpu.ActiveMeshGeometry;
+            gpu.ActiveMeshGeometry = gpu.PrepareMeshGeometry(GroundWall(origin, GroundTextureSet.Blend(kind, 0, 0), color));
+            old?.Dispose();
+            var (without, with) = (Read(false), Read(true));
+            double difference = 0;
+            for (var y = 0; y < 96; y++)
+                for (var x = 0; x < 160; x++)
+                    difference += Math.Abs(without.ColorAt(x, y)[1] - with.ColorAt(x, y)[1]);
+            return (without, difference / (96 * 160));
+        }
+
+        OffscreenFrame Read(bool beds)
+        {
+            Assert.IsTrue(D3D12Renderer.TryCreateVolumeFrame(GrainCamera(origin, 3, true) with
+                { GroundTextures = true, TerrainRock = beds, Tint = Vector4.One }, 1, out var frame));
+            return GpuDevice.RenderOffscreen(gpu, 160, 96, frame);
+        }
+
+        // Spread of red against blue.
+        static double Warmth(OffscreenFrame frame)
+        {
+            var values = new List<double>();
+            for (var y = 0; y < 96; y++)
+                for (var x = 0; x < 160; x++)
+                {
+                    var color = frame.ColorAt(x, y);
+                    values.Add((color[0] - color[2]) / Math.Max(1.0, color[0] + color[2]));
+                }
+            var mean = values.Average();
+            return Math.Sqrt(values.Average(value => (value - mean) * (value - mean)));
+        }
+    }
+
+    [TestMethod]
     public void WarpGroundTexturesStayWithTheSessionAndNeedADeviceWithThem()
     {
         var origin = PlanetLocalFrame.Create(default);
@@ -120,9 +174,9 @@ public sealed partial class PresentationSmokeTests
         return GpuDevice.RenderOffscreen(gpu, 160, 96, frame);
     }
 
-    private static RenderMeshRegion GroundWall(PlanetLocalFrame local, byte kinds)
+    private static RenderMeshRegion GroundWall(PlanetLocalFrame local, byte kinds, uint tint = 0x808080)
     {
-        var color = (uint)kinds << 24 | 0x808080u;
+        var color = (uint)kinds << 24 | tint;
         var normal = PackedTerrainNormal.Encode(Vector3.UnitZ);
         var mesh = RenderMesh.CreateWithTerrainNormals(
             [new(-900, -900, 0), new(900, -900, 0), new(900, 900, 0), new(-900, 900, 0)],

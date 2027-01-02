@@ -16,7 +16,7 @@ public readonly record struct VolumeCamera(VolumeViewIdentity View, PlanetVector
     /// <summary>Optional view-depth fog for this camera submission.</summary>
     public RenderFog? Fog { get; init; }
 
-    /// <summary>Optional directional sunlight for volume terrain.</summary>
+    /// <summary>Optional directional sunlight for volume terrain, or a light at the eye. The latter casts no shadows.</summary>
     public RenderSunlight? Sunlight { get; init; }
 
     /// <summary>Optional untextured PBR inputs for this camera submission.</summary>
@@ -29,12 +29,25 @@ public readonly record struct VolumeCamera(VolumeViewIdentity View, PlanetVector
     /// a prop gets the same light. Props with a material always follow the sun.</summary>
     public bool PropSunlight { get; init; }
 
+    /// <summary>Optional share of the light that the ground gives back, as linear RGB from 0 to 1. Untextured props then get light
+    /// from the sky above and the ground below. Needs <see cref="PropSunlight"/>. The opacity of the vertex color of an opaque
+    /// prop marks leaves: 255 is wood or stone, 0 a leaf that lets sunlight through.</summary>
+    public Vector3? PropGroundReflectance { get; init; }
+
     /// <summary>Adds the props that cast shadows to the terrain shadow maps. Needs <see cref="TerrainShadows"/>.</summary>
     public bool PropShadows { get; init; }
+
+    /// <summary>Lets opaque props without a material receive the shadows of the terrain shadow maps, from terrain and from
+    /// props that cast. Needs <see cref="PropSunlight"/> and <see cref="TerrainShadows"/>.</summary>
+    public bool PropReceiveShadows { get; init; }
 
     /// <summary>Adds procedural fine structure to terrain without a material. Needs <see cref="Sunlight"/>.
     /// The opacity of the vertex color sets its strength: 255 is the full structure, 0 none.</summary>
     public bool TerrainGrain { get; init; }
+
+    /// <summary>Adds beds, cracks and mineral veins to the structure of <see cref="TerrainGrain"/> and needs it. The opacity of
+    /// the vertex color scales them too. Strong colors show as mineral in gray rock.</summary>
+    public bool TerrainRock { get; init; }
 
     /// <summary>Shows <see cref="D3D12DiagnosticsOptions.GroundTextures"/> instead of the grain. Needs <see cref="TerrainGrain"/>,
     /// and a device with these textures. The opacity of the vertex color then names the kinds of ground.
@@ -46,6 +59,12 @@ public readonly record struct VolumeCamera(VolumeViewIdentity View, PlanetVector
 
     /// <summary>Optional sea around the planet. Only the scene color output draws it.</summary>
     public RenderWater? Water { get; init; }
+
+    /// <summary>Optional darkening of corners, gaps and contact lines. Only the scene color output draws it.</summary>
+    public RenderAmbientOcclusion? AmbientOcclusion { get; init; }
+
+    /// <summary>Optional shade of the cloud layers of <see cref="Sky"/> on terrain and props.</summary>
+    public RenderCloudShadows? CloudShadows { get; init; }
 
     /// <summary>Optional canonical sky for this volume view.</summary>
     public RenderSky? Sky { get; init; }
@@ -71,6 +90,7 @@ public sealed partial class D3D12Renderer
     private readonly VolumeRendererAuthority? _volumeAuthority;
     private readonly Lock _volumeGate = new();
     private readonly VolumeReadinessNotification _volumeReadiness = new();
+    private bool _holdsOrbitalImage;
     private bool _volumePacking;
     private VolumeStage? _volumeStage;
     // Bound to the exact registration, so retry, replacement and rejection need no separate settlement.
@@ -80,6 +100,9 @@ public sealed partial class D3D12Renderer
     private AcknowledgedVolumeView? _acknowledgedVolumeView;
     private VolumeMask? _volumeMask;
     private VolumeMask? _volumeConfirmedMask;
+    // Waits until the render owner has settled the preceding submission.
+    private VolumeMask? _volumeRequestedHold;
+    private ulong _volumeHoldSequence;
     private int _volumeClosed;
     private bool VolumeAdmissionOpen => Volatile.Read(ref _volumeClosed) == 0 && _meshRuntimeFence is { IsOpen: true };
 
@@ -105,6 +128,20 @@ public sealed partial class D3D12Renderer
         internal PropPoint Minimum { get; } = new(distant.MinimumMeters.X, distant.MinimumMeters.Y, distant.MinimumMeters.Z);
         internal PropPoint Maximum { get; } = new(distant.MaximumMeters.X, distant.MaximumMeters.Y, distant.MaximumMeters.Z);
         internal double OuterRadiusMeters { get; } = distant.OuterRadiusMeters;
+        private readonly bool _reachesHorizon = distant.ReachesHorizon;
+
+        /// <summary>With ground to the horizon the stored depth holds every occluder of the scene, like the globe of an orbital
+        /// session. Bounds of several kilometres leave no room for the rounding ledger of the exact proof, which then would
+        /// refuse every pixel. A far plane in front of the last ground would show sky there, so it keeps the exact proof.</summary>
+        internal bool CompletesScene(PropPoint eye, double farPlaneMeters)
+        {
+            if (!_reachesHorizon)
+                return false;
+            double x = Math.Max(Math.Abs(eye.X - Minimum.X), Math.Abs(eye.X - Maximum.X)),
+                y = Math.Max(Math.Abs(eye.Y - Minimum.Y), Math.Abs(eye.Y - Maximum.Y)),
+                z = Math.Max(Math.Abs(eye.Z - Minimum.Z), Math.Abs(eye.Z - Maximum.Z));
+            return x * x + y * y + z * z < farPlaneMeters * farPlaneMeters;
+        }
 
         /// <summary>Extends the box in which the foreground composite may use a stored opaque depth.</summary>
         /// <remarks>The same registration draws the sheet, so a stored depth is the first drawn surface there too.
@@ -219,11 +256,15 @@ public sealed partial class D3D12Renderer
                 return RenderSubmissionResult.Closed;
             if (_volume is null || view.RendererEpoch != _volumeEpoch || !_volume.CanRequestMask(view))
                 return RenderSubmissionResult.InvalidFrame;
+            if (sequence <= _volumeHoldSequence)
+                return RenderSubmissionResult.StaleSequence;
             var previous = _volumeMask;
             _volumeMask = new(view, sequence);
             result = _admission.TrySubmitPairedMask(new(sequence, clearColor) { Sky = sky });
             if (result is not (RenderSubmissionResult.Accepted or RenderSubmissionResult.Replaced))
                 _volumeMask = previous;
+            else
+                _volumeRequestedHold = null;
         }
 
         if (result is RenderSubmissionResult.Accepted or RenderSubmissionResult.Replaced)
@@ -236,7 +277,7 @@ public sealed partial class D3D12Renderer
     /// <param name="sequence">Identifies the hold in the terrain journal. Later frames need a higher sequence.</param>
     /// <returns>False when there is no such image or this renderer already accepted a frame. Submit a mask then.</returns>
     /// <remarks>The immediately preceding renderer of the same device session must have presented an orbital scene in
-    /// this window and stopped cleanly. Nothing is presented, so <see cref="RendererSnapshot.LastPresentedSequence"/>
+    /// this window and stopped cleanly. Nothing of a scene is presented, so <see cref="RendererSnapshot.LastPresentedSequence"/>
     /// does not advance. No terrain of an older view can be visible, because this renderer has not drawn any.</remarks>
     public bool TryHoldOrbitalImage(VolumeViewIdentity view, ulong sequence)
     {
@@ -249,7 +290,51 @@ public sealed partial class D3D12Renderer
                 !_volume.ConfirmMask(view, _volumeAuthority, sequence))
                 return false;
             _volumeConfirmedMask = new(view, sequence);
-            return true;
+            Volatile.Write(ref _holdsOrbitalImage, true);
+        }
+
+        // An interface can wait already. The owner now has an image to draw it over.
+        Wake();
+        return true;
+    }
+
+    /// <summary>Keeps the last presented image in the window instead of a mask until the terrain of a new view replaces it.</summary>
+    /// <param name="view">The held view that the next terrain will publish.</param>
+    /// <param name="sequence">Identifies the hold in the terrain journal. Later frames need a higher sequence.</param>
+    /// <returns>False when terrain is not the last image of this renderer, or this view already has a hold. Submit a mask then.</returns>
+    /// <remarks>Nothing is presented, so do not wait for <paramref name="sequence"/>. The renderer confirms the view after
+    /// the preceding submission has settled and before it reports terrain staged after this call as ready. The image
+    /// shows the previous view while movement is held. Use a mask where that would mislead, such as for a distant destination.
+    /// A confirmed view accepts no mask. To show one while the terrain takes long, change the view again.</remarks>
+    public bool TryHoldTerrainImage(VolumeViewIdentity view, ulong sequence)
+    {
+        lock (_volumeGate)
+        {
+            if (!VolumeAdmissionOpen || _volume is null || view.RendererEpoch != _volumeEpoch ||
+                _volumeRequestedHold?.View == view || _volumeInstalled is not { } installed || _volumeMask?.Sequence > installed.Frame ||
+                Read() is not { Lifecycle: RendererLifecycle.Running } status ||
+                sequence <= Math.Max(_volumeHoldSequence, status.LastAcceptedSequence) ||
+                status.LastPresentedSequence < installed.Frame || !_volume.CanRequestMask(view))
+                return false;
+            _volumeRequestedHold = new(view, sequence);
+            _volumeHoldSequence = sequence;
+        }
+
+        Wake();
+        return true;
+    }
+
+    // The render owner calls this only while no submission is in flight.
+    private void ConfirmVolumeHold()
+    {
+        if (_volumeRequestedHold is not { } hold)
+            return;
+        _volumeRequestedHold = null;
+        if (VolumeAdmissionOpen && _volume!.CanRequestMask(hold.View) &&
+            _volume.ConfirmMask(hold.View, _volumeAuthority, hold.Sequence))
+        {
+            _volumeConfirmedMask = hold;
+            _acknowledgedVolumeView = null;
         }
     }
 
@@ -446,7 +531,7 @@ public sealed partial class D3D12Renderer
             if (_volumeStaged is not null)
                 return MeshReplacementSubmissionResult.Backpressure;
             if (_volumeStage is not { Native: not null } stage || stage.Lease.Info.Generation != generation ||
-                stage.Lease.Info.View != camera.View || sequence <= Read().LastAcceptedSequence)
+                stage.Lease.Info.View != camera.View || sequence <= Math.Max(_volumeHoldSequence, Read().LastAcceptedSequence))
                 return MeshReplacementSubmissionResult.StaleGeneration;
 
             var registration = _volume.TryRegisterPreparedFrame(_volumeAuthority!, stage.Lease, sequence);
@@ -508,6 +593,8 @@ public sealed partial class D3D12Renderer
             return false;
         }
 
+        // A light at the eye has no visible shadows.
+        var shadows = camera.TerrainShadows && camera.Sunlight is not { EyeRangeMeters: > 0 };
         frame = new(sequence, camera.ClearColor, new RenderScene(Matrix4x4.Identity, camera.Tint,
             Matrix4x4.CreateLookTo(local, camera.Forward, camera.Up), camera.FieldOfView, camera.NearPlane, camera.FarPlane)
         {
@@ -516,14 +603,19 @@ public sealed partial class D3D12Renderer
             Fog = camera.Fog,
             Rain = camera.Rain,
             Water = camera.Water,
+            AmbientOcclusion = camera.AmbientOcclusion,
+            CloudShadows = camera.Sunlight is { EyeRangeMeters: > 0 } ? null : camera.CloudShadows,
             Sunlight = camera.Sunlight,
             TerrainMaterial = camera.TerrainMaterial,
-            ShadowOrigin = camera.TerrainShadows ? new(camera.View.Frame.Origin.X,
+            ShadowOrigin = shadows ? new(camera.View.Frame.Origin.X,
                 camera.View.Frame.Origin.Y, camera.View.Frame.Origin.Z) : null,
-            PropShadows = camera.TerrainShadows && camera.PropShadows,
+            PropShadows = shadows && camera.PropShadows,
+            PropReceiveShadows = shadows && camera.PropReceiveShadows,
             PropSunlight = camera.PropSunlight,
+            PropGroundReflectance = camera.PropGroundReflectance,
             TerrainGrainOffset = camera is { TerrainGrain: true, Sunlight: not null, TerrainMaterial: null }
                 ? GrainOffset(camera.View.Frame.Origin) : null,
+            TerrainRock = camera.TerrainRock,
             GroundTextures = camera.GroundTextures,
         }) { Sky = camera.Sky };
         return frame.IsValid;
@@ -916,6 +1008,8 @@ public sealed partial class D3D12Renderer
         VolumeStage? candidate = null;
         lock (_volumeGate)
         {
+            // One lock covers both, so a candidate never becomes ready before the hold requested ahead of it.
+            ConfirmVolumeHold();
             if (_volumeStage is { } pending)
             {
                 if (!VolumeAdmissionOpen)

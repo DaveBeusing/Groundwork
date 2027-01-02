@@ -190,6 +190,8 @@ internal sealed unsafe partial class GpuDevice
         }
         if (props)
         {
+            // Props that receive shadows read both maps.
+            parameters[PropReceiverTable] = parameters[1];
             for (uint i = 1; i <= 2; i++)
                 parameters[i] = new D3D12_ROOT_PARAMETER
                 {
@@ -257,25 +259,45 @@ internal sealed unsafe partial class GpuDevice
                 parameters[0] = new() { ParameterType = D3D12_ROOT_PARAMETER_TYPE.D3D12_ROOT_PARAMETER_TYPE_CBV };
             }
         }
-        uint parameterCount = litFusion || propMaterials ? 5u : fusedSky || props || texture || terrainAppearance ? 3u : shadow ? 2u : 1u;
+        uint parameterCount = litFusion || propMaterials ? 5u : props && shadow ? PropReceiverTable + 1 : fusedSky || props || texture || terrainAppearance ? 3u : shadow ? 2u : 1u;
+        if (props)
+        {
+            // Constants and map, which lie next to each other in every block of ground descriptors.
+            terrainRanges[0] = new()
+            {
+                RangeType = D3D12_DESCRIPTOR_RANGE_TYPE.D3D12_DESCRIPTOR_RANGE_TYPE_CBV, NumDescriptors = 1, BaseShaderRegister = 3,
+            };
+            terrainRanges[1] = new()
+            {
+                RangeType = D3D12_DESCRIPTOR_RANGE_TYPE.D3D12_DESCRIPTOR_RANGE_TYPE_SRV, NumDescriptors = 1, RegisterSpace = 2,
+                OffsetInDescriptorsFromTableStart = 1,
+            };
+            parameters[parameterCount++] = new()
+            {
+                ParameterType = D3D12_ROOT_PARAMETER_TYPE.D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE,
+                ShaderVisibility = D3D12_SHADER_VISIBILITY.D3D12_SHADER_VISIBILITY_PIXEL,
+                DescriptorTable = new() { NumDescriptorRanges = 2, pDescriptorRanges = terrainRanges },
+            };
+        }
         if (snowGround)
         {
             var snowRange = new D3D12_DESCRIPTOR_RANGE
             {
                 RangeType = D3D12_DESCRIPTOR_RANGE_TYPE.D3D12_DESCRIPTOR_RANGE_TYPE_CBV,
-                NumDescriptors = 1, BaseShaderRegister = 2,
+                NumDescriptors = 2, BaseShaderRegister = 2,
                 OffsetInDescriptorsFromTableStart = SnowGroundDescriptorOffset,
             };
+            // The map of the cloud shadow, then the ground textures.
             var groundLayers = new D3D12_DESCRIPTOR_RANGE
             {
                 RangeType = D3D12_DESCRIPTOR_RANGE_TYPE.D3D12_DESCRIPTOR_RANGE_TYPE_SRV,
-                NumDescriptors = 1, RegisterSpace = 2,
-                OffsetInDescriptorsFromTableStart = SnowGroundDescriptorOffset + 1,
+                NumDescriptors = 2, RegisterSpace = 2,
+                OffsetInDescriptorsFromTableStart = SnowGroundDescriptorOffset + 2,
             };
             var groundConstants = groundLayers with
             {
-                RangeType = D3D12_DESCRIPTOR_RANGE_TYPE.D3D12_DESCRIPTOR_RANGE_TYPE_CBV,
-                OffsetInDescriptorsFromTableStart = SnowGroundDescriptorOffset + 2,
+                RangeType = D3D12_DESCRIPTOR_RANGE_TYPE.D3D12_DESCRIPTOR_RANGE_TYPE_CBV, NumDescriptors = 1,
+                OffsetInDescriptorsFromTableStart = SnowGroundDescriptorOffset + 4,
             };
             if (fusedSky && !litFusion)
             {
@@ -351,7 +373,7 @@ internal sealed unsafe partial class GpuDevice
             preview ? "Preview.Sky.vs.dxil" : "Sky.vs.dxil" :
             normals ? "TerrainNormals.vs.dxil" : "Cube.vs.dxil");
         if (props || propMaterials) VerifyPropPositionProfile(vertexShader, propMaterials);
-        var pixelShaderName = props && !propMaterials ? "PropsColor.ps.dxil" : propMaterials ? (PropMipTailPreview ? "PropsMaterialMipTail.ps.dxil" : "PropsMaterial.ps.dxil") : sky ? skyLookup ? "SkyLookup.ps.dxil" :
+        var pixelShaderName = props && !propMaterials ? shadow ? "PropsShadowed.ps.dxil" : "PropsColor.ps.dxil" : propMaterials ? (PropMipTailPreview ? "PropsMaterialMipTail.ps.dxil" : "PropsMaterial.ps.dxil") : sky ? skyLookup ? "SkyLookup.ps.dxil" :
             skyAdaptiveSingleDraw ? skyExteriorPrefilter ? "SkyExteriorSingleDraw.ps.dxil" : "SkyAtlasSingleDraw.ps.dxil" :
             skyAdaptiveRate ? skyExteriorPrefilter ? "SkyExteriorAdaptiveRate.ps.dxil" : "SkyAtlasAdaptiveRate.ps.dxil" :
             skyFineTile ? (skyExteriorPrefilter ? "SkySparseExterior.ps.dxil" : "SkySparseInterior.ps.dxil") :
@@ -376,7 +398,7 @@ internal sealed unsafe partial class GpuDevice
             var lighting = shadow ? "Shadow" : "";
             pixelShaderName = $"Preview.Terrain{chart}{material}{lighting}Sky.ps.dxil";
         }
-        if (propFade) pixelShaderName = propMaterials ? pixelShaderName.Replace(".ps.", "Fade.ps.", StringComparison.Ordinal) : "PropsFade.ps.dxil";
+        if (propFade) pixelShaderName = propMaterials ? pixelShaderName.Replace(".ps.", "Fade.ps.", StringComparison.Ordinal) : shadow ? "PropsShadowedFade.ps.dxil" : "PropsFade.ps.dxil";
         if (opticalComposite) pixelShaderName = "Optical.ps.dxil";
         if (volumeOpticalComposite) pixelShaderName = "VolumeOptical.ps.dxil";
         if (volumeCloudOpticalComposite) pixelShaderName = "VolumeCloudOptical.ps.dxil";
@@ -630,6 +652,7 @@ internal sealed unsafe partial class GpuDevice
         var hasTransparentPass = !_recordingOptical && TwilightPreviewEnabledForTests && frame.Sky.HasValue &&
             PropStream is { HasTransparentAssets: true };
         _resourceDiagnostics?.BeginRecording();
+        _recordedShadows = shadows.Constants;
         Span<RenderPassId> stages = stackalloc RenderPassId[GpuPassPlan.LastPassId];
         var depthOnlyClear = plan.Passes[0].Id == GpuPassPlan.DepthClear;
         var replacesColorClear = depthOnlyClear && frame.Scene.HasValue;
@@ -695,6 +718,14 @@ internal sealed unsafe partial class GpuDevice
                 pass != GpuPassPlan.TransparentProps)
                 FinishFusedTerrainOutputPass(commands, ref fusedOutput);
             _resourceDiagnostics?.BeginPass(pass == GpuPassPlan.DepthClear ? GpuPassPlan.Clear : pass);
+            if (stage == 0 && _recordingCloudShadow)
+            {
+                if (shadowTiming is { MeasuresSky: true })
+                    timingLayout.CloudShadowStart = shadowTiming.Stamp(commands, ref timingLayout);
+                WriteCloudShadow(commands, target, frame.Scene!.Value);
+                if (shadowTiming is { MeasuresSky: true })
+                    timingLayout.CloudShadowEnd = shadowTiming.Stamp(commands, ref timingLayout);
+            }
             if (pass == GpuPassPlan.Clear || (pass == GpuPassPlan.DepthClear && emptyDamage.HasValue))
             {
                 ObserveUse(target.Buffer);
@@ -947,6 +978,28 @@ internal sealed unsafe partial class GpuDevice
                 Draw(commands, target, subsequent!.Value);
             else if (pass == GpuPassPlan.SceneOutput)
                 DrawSceneOutput(commands, target, output);
+            else if (pass == GpuPassPlan.AmbientOcclusion)
+            {
+                // The application follows at once, so both share one pair of time stamps.
+                if (shadowTiming is { MeasuresSky: true })
+                    timingLayout.OcclusionStart = shadowTiming.Stamp(commands, ref timingLayout);
+                DrawAmbientOcclusion(commands, target, frame.Scene!.Value);
+            }
+            else if (pass == GpuPassPlan.AmbientOcclusionApply || pass == GpuPassPlan.ForegroundLegacyAmbientOcclusionApply)
+            {
+                var legacy = pass == GpuPassPlan.ForegroundLegacyAmbientOcclusionApply;
+                var replay = !legacy && timingLayout.OcclusionEnd != 0;
+                if (replay)
+                    timingLayout.OcclusionReplayStart = shadowTiming!.Stamp(commands, ref timingLayout);
+                ApplyAmbientOcclusion(commands, target, legacy ? target.Rtv : rtv, frame.Scene!.Value,
+                    optical: !legacy && _recordingVolumeForeground);
+                if (shadowTiming is { MeasuresSky: true })
+                {
+                    var end = shadowTiming.Stamp(commands, ref timingLayout);
+                    if (replay) timingLayout.OcclusionReplayEnd = end;
+                    else timingLayout.OcclusionEnd = end;
+                }
+            }
             else if (pass == GpuPassPlan.Water || pass == GpuPassPlan.ForegroundLegacyWater)
             {
                 var legacy = pass == GpuPassPlan.ForegroundLegacyWater;
@@ -986,6 +1039,14 @@ internal sealed unsafe partial class GpuDevice
                 DrawRain(commands, target, frame.Scene!.Value);
                 if (shadowTiming is { MeasuresSky: true })
                     timingLayout.RainEnd = shadowTiming.Stamp(commands, ref timingLayout);
+            }
+            else if (pass == GpuPassPlan.UserInterface)
+            {
+                if (shadowTiming is { MeasuresSky: true })
+                    timingLayout.InterfaceStart = shadowTiming.Stamp(commands, ref timingLayout);
+                DrawInterface(commands, output);
+                if (shadowTiming is { MeasuresSky: true })
+                    timingLayout.InterfaceEnd = shadowTiming.Stamp(commands, ref timingLayout);
             }
             else if (pass == GpuPassPlan.OpticalComposite)
             {
@@ -1207,17 +1268,35 @@ internal sealed unsafe partial class GpuDevice
         var sunAmbient = Vector4.Zero;
         if (scene.Sunlight is { } sun)
         {
-            sunDirection = new(Vector3.Normalize(sun.Direction), 1);
+            sunDirection = PackLight(scene, sun, 1);
             sunDirect = new(sun.Direct, 0);
             sunAmbient = new(sun.Ambient, 0);
             if (scene is { TerrainGrainOffset: { } grain, TerrainMaterial: null })
                 // Unused lanes of the untextured terrain shader. See Shade in Cube.hlsl.
-                (sunDirection.W, fogDepth.W, sunDirect.W, sunAmbient.W) =
-                    (groundTextures && scene.GroundTextures ? 4 : 2, grain.X, grain.Y, grain.Z);
+                (sunDirection, fogDepth.W, sunDirect.W, sunAmbient.W) =
+                    (PackLight(scene, sun, (groundTextures && scene.GroundTextures ? 4 : 2) + (scene.TerrainRock ? 8 : 0)), grain.X, grain.Y, grain.Z);
         }
         return new DrawConstants(scene.World * scene.View * projection, scene.Tint, fogColorOpacity,
             fogDepth, sunDirection, sunDirect, sunAmbient);
     }
+
+    private const int EyeLightLane = 16;
+
+    // Shade in Cube.hlsl reads the route and the range from one lane. With a range the others hold the place of the light.
+    private static Vector4 PackLight(in RenderScene scene, in RenderSunlight sun, int route)
+    {
+        var range = (int)MathF.Round(sun.EyeRangeMeters);
+        if (range == 0)
+            return new(Vector3.Normalize(sun.Direction), route);
+        var view = scene.View;
+        var lamp = 2 * HalfEye(view) + RenderSunlight.EyeOffset.X * new Vector3(view.M11, view.M21, view.M31) +
+            RenderSunlight.EyeOffset.Y * new Vector3(view.M12, view.M22, view.M32);
+        return new(lamp, route + EyeLightLane * range);
+    }
+
+    // Materials have no light at the eye. They take it as parallel light along the view.
+    private static Vector4 ParallelLight(in DrawConstants lighting, in Matrix4x4 view) =>
+        lighting.SunDirection.W < EyeLightLane ? lighting.SunDirection : new(view.M13, view.M23, view.M33, 1);
 
     private void BindShadowTerrain(ID3D12GraphicsCommandList* commands, DrawConstants constants, ShadowConstants shadows)
     {
@@ -1239,7 +1318,7 @@ internal sealed unsafe partial class GpuDevice
         commands->SetGraphicsRootConstantBufferView(2, FrameTerrainMaterialAddress);
 
         // This shader reads the frame's half-scaled world eye from the unused tint register.
-        var constants = lighting with { Tint = new(HalfEye(view), 0) };
+        var constants = lighting with { Tint = new(HalfEye(view), 0), SunDirection = ParallelLight(lighting, view) };
         commands->SetGraphicsRoot32BitConstants(0, FrameConstantCount, &constants, 0);
         if (shadows.Enabled)
             commands->SetGraphicsRoot32BitConstants(0, ShadowConstantCount, &shadows, FrameConstantCount);
@@ -1263,7 +1342,7 @@ internal sealed unsafe partial class GpuDevice
             commands->SetGraphicsRootDescriptorTable(1, heap->GetGPUDescriptorHandleForHeapStart());
         }
 
-        var constants = PreparePbrDrawConstants(lighting, material);
+        var constants = PreparePbrDrawConstants(lighting, view, material);
         var shadowData = shadows with { LightZ = shadows.LightZ with { W = material.Emissive.Z } };
         var halfEye = HalfEye(view);
         commands->SetGraphicsRoot32BitConstants(0, FrameConstantCount, &constants, 0);
@@ -1273,12 +1352,12 @@ internal sealed unsafe partial class GpuDevice
     }
 
     // Match the TERRAIN_PBR cbuffer layout, including the reused tint and padding lanes.
-    private static DrawConstants PreparePbrDrawConstants(in DrawConstants lighting, PbrMaterialDescriptor material) =>
+    private static DrawConstants PreparePbrDrawConstants(in DrawConstants lighting, in Matrix4x4 view, PbrMaterialDescriptor material) =>
         lighting with
         {
             Tint = new(material.BaseColor, material.Metallic),
             FogDepth = lighting.FogDepth with { W = material.AmbientOcclusion },
-            SunDirection = lighting.SunDirection with { W = material.Roughness },
+            SunDirection = ParallelLight(lighting, view) with { W = material.Roughness },
             SunDirect = lighting.SunDirect with { W = material.Emissive.X },
             SunAmbient = lighting.SunAmbient with { W = material.Emissive.Y },
         };

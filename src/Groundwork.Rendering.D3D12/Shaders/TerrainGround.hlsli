@@ -9,7 +9,7 @@ static const float GroundPeriod = 256;
 static const float GroundSeam = 0.2;
 
 // Red and green hold the slope, blue the lightness, alpha the height.
-Texture2DArray<float4> GroundLayers : register(t0, space2);
+Texture2DArray<float4> GroundLayers : register(t1, space2);
 SamplerState GroundSampler : register(s0, space2);
 cbuffer GroundSet : register(b0, space2)
 {
@@ -94,8 +94,8 @@ void ReadGround(uint kind, float3 axes, float3 position, float3 across, float3 d
     tone = slopeLight.w * GroundTone[kind].rgb;
 }
 
-// Returns the factor of each color channel and tilts the unit normal. Derivatives run before the branches.
-float3 ApplyGround(float3 local, float3 offset, float3 low, float3 high, inout float3 normal)
+// Changes the color and tilts the unit normal. Rock adds its beds, cracks and veins. Derivatives run before the branches.
+void ApplyGround(float3 local, float3 offset, float3 low, float3 high, bool rock, inout float3 color, inout float3 normal)
 {
     float3 across = ddx(local);
     float3 down = ddy(local);
@@ -107,7 +107,7 @@ float3 ApplyGround(float3 local, float3 offset, float3 low, float3 high, inout f
     float total = dot(low + high, 1);
     // Vertices without a kind keep the plain color, and their neighbours blend into it.
     [branch] if (total <= 0)
-        return 1;
+        return;
 
     // The third kind leaves both others, so no texture appears at once where three kinds meet.
     float weights[GroundKinds] = { low.x, low.y, low.z, high.x, high.y, high.z };
@@ -162,14 +162,24 @@ float3 ApplyGround(float3 local, float3 offset, float3 low, float3 high, inout f
 
     // Coarse structure from the grain hides that a texture repeats.
     float3 turned = TurnTerrainGrain(position);
-    // The noise takes places within one period.
+    // The noise takes places within its period.
     turned -= GroundPeriod * floor(turned / GroundPeriod);
     float4 grain = 0;
     AddTerrainGrain(turned, footprint, structure, 0.0625, 0, 0.14, false, grain);
-    AddTerrainGrain(turned, footprint, structure, 0.5, 0.08, 0.10, false, grain);
+    float coarse = AddTerrainGrain(turned, footprint, structure, 0.5, 0.08, 0.10, false, grain);
+    grain.xyz = TurnTerrainGrain(grain.xyz) / 3;
+    [branch] if (rock && low.z > 0)
+    {
+        // Beds and veins bend with the grain. The texture replaces the light and slope of its fine layers.
+        float4 unused = 0;
+        float middle = AddTerrainGrain(turned, footprint, low.z, 2, 0, 0, false, unused);
+        float small = AddTerrainGrain(turned, footprint, low.z, 8, 0, 0, false, unused);
+        coarse *= low.z / max(structure, 0.001);
+        grain += TerrainRock(position, turned, footprint, low.z, normal, float3(coarse, middle, small), color);
+    }
 
-    float3 gradient = slope * total + TurnTerrainGrain(grain.xyz) / 3;
+    float3 gradient = slope * total + grain.xyz;
     normal = normalize(normal - gradient + normal * dot(gradient, normal));
-    return max(0.1, (1 + tone * total) * (1 + grain.w));
+    color *= max(0.1, (1 + tone * total) * (1 + grain.w));
 }
 #endif
