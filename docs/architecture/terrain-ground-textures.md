@@ -101,6 +101,5 @@ Scattered kinds have the limit of 0.15 ms more with ground over the whole screen
 `ground-textures-small` is the costly case, where a larger copy takes over in the middle of the image.
 On the reference laptop they take 0.07 and 0.09 ms more. The ground of these views has one projection.
 Depth has the limit of 0.25 ms more while looking at the ground, `ground-textures-deep` minus
-`ground-textures`. On the reference laptop it takes 0.16 ms. With scattered pieces, `ground-textures-deep-scattered`
-minus `ground-textures-scattered`, it took 0.31 ms while the rays followed both pieces. The current version, which
-follows one, is not measured yet.
+`ground-textures`. On the reference laptop it takes 0.14 ms. With scattered pieces, `ground-textures-deep-scattered`
+minus `ground-textures-scattered`, it takes 0.15 ms. Rays that followed both pieces took 0.31 ms.
