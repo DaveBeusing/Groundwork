@@ -15,13 +15,15 @@ cbuffer CloudShadow : register(b3)
     float4 CloudShadowZ;
     float4 CloudShadowSun;    // direction, radius of the lowest base
     float4 CloudShadowCentre; // place on the chart, size of the finest texels (a power of two), share of the way to the next size
-    float4 CloudShadowAxis;   // index of the axis in the middle of the chart, its sign, inverse of the height of all layers
+    float4 CloudShadowAxis;   // index of the axis in the middle of the chart, its sign, share of the middle layer in the depth of the upper two
     float4 CloudShadowLight;  // share of sunlight in a color that holds its light already, strength
+    float4 CloudShadowTops;   // radius of the top of each layer
+    float4 CloudShadowThin;   // inverse thickness of each layer, zero without a layer
 #if defined(CLOUD_SHADOW_WRITE)
     // CloudShadowView in CloudShadowConstants.cs: what the image can show.
     float4 CloudShadowEye;    // the camera, how far outside of the image ground still counts
     float4 CloudShadowSides[4]; // inner normals of the planes through the eye
-    float4 CloudShadowRange;  // radius of the lowest ground, height of all layers as a share of the lowest base, square of the radius that stops the light
+    float4 CloudShadowRange;  // radius of the lowest ground, height of all layers as a share of the lowest base, square of the first
 #endif
 };
 
@@ -49,17 +51,18 @@ float CloudShadowLevel(float distance)
 float2 CloudShadowFirst(float texel) { return floor(CloudShadowCentre.xy / texel + 0.5) - CLOUD_SHADOW_TEXELS / 2; }
 
 #if !defined(CLOUD_SHADOW_WRITE)
-Texture2D<float> CloudShadowMap : register(t0, space2);
+// Light through all layers, and through the upper two alone.
+Texture2D<float2> CloudShadowMap : register(t0, space2);
 
-float CloudShadowSquare(float2 place, uint level)
+float2 CloudShadowSquare(float2 place, uint level)
 {
     float size = CloudShadowCentre.z * (1u << level);
     float2 texel = clamp(place / size - CloudShadowFirst(size), 0, CLOUD_SHADOW_TEXELS - 1.001);
     int3 at = int3(int2(texel) + int2(0, level * CLOUD_SHADOW_TEXELS), 0);
     float2 weight = frac(texel);
-    float2 rows = lerp(float2(CloudShadowMap.Load(at), CloudShadowMap.Load(at + int3(0, 1, 0))),
-        float2(CloudShadowMap.Load(at + int3(1, 0, 0)), CloudShadowMap.Load(at + int3(1, 1, 0))), weight.x);
-    return lerp(rows.x, rows.y, weight.y);
+    float4 rows = lerp(float4(CloudShadowMap.Load(at), CloudShadowMap.Load(at + int3(0, 1, 0))),
+        float4(CloudShadowMap.Load(at + int3(1, 0, 0)), CloudShadowMap.Load(at + int3(1, 1, 0))), weight.x);
+    return lerp(rows.xy, rows.zw, weight.y);
 }
 
 // Share of the direct sunlight that passes the clouds.
@@ -70,18 +73,23 @@ float CloudSunlight(float3 local)
     float3 position = float3(dot(place, CloudShadowX), dot(place, CloudShadowY), dot(place, CloudShadowZ));
     float radius = length(position);
     float base = CloudShadowSun.w;
-    // Ground inside the layers has less cloud above it. None is left above the highest top.
-    float open = saturate((radius - base) * CloudShadowAxis.z);
-    position *= min(1, base / max(radius, 0.000001));
+    // Ground above the base looks back along its light. Light that passes over the base takes its lowest place.
     float b = dot(position, CloudShadowSun.xyz);
     float way = sqrt(max(0, b * b - dot(position, position) + base * base)) - b;
     float2 chart = CloudShadowPlace(normalize(position + CloudShadowSun.xyz * way));
     float2 away = abs(chart - CloudShadowCentre.xy);
     float level = min(CloudShadowLevel(max(away.x, away.y)), CLOUD_SHADOW_LEVELS - 1);
     float next = saturate(4 * frac(level) - 3);
-    float light = CloudShadowSquare(chart, uint(level));
+    float2 light = CloudShadowSquare(chart, uint(level));
     [branch] if (next > 0) light = lerp(light, CloudShadowSquare(chart, uint(level) + 1), next);
-    return 1 - CloudShadowLight.w * (1 - open) * (1 - light);
+    [branch] if (radius > base)
+    {
+        // The part of each layer that is left overhead. Clouds end at any height, so their shade fades evenly.
+        float3 above = saturate((CloudShadowTops.xyz - radius) * CloudShadowThin.xyz);
+        float lowest = min(light.x / max(light.y, 1.0 / 65535), 1);
+        light.x = (1 - above.x * (1 - lowest)) * (1 - lerp(above.z, above.y, CloudShadowAxis.z) * (1 - light.y));
+    }
+    return 1 - CloudShadowLight.w * (1 - light.x);
 }
 #endif
 #endif

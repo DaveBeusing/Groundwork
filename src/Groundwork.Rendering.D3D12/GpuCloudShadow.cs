@@ -5,10 +5,10 @@ using static TerraFX.Interop.Windows.Windows;
 namespace Groundwork.Rendering.D3D12;
 
 /// <summary>Map of the sunlight below cloud layers, written before the opaque passes of every frame that asks for it. It
-/// takes 640 KiB. Terrain finds it behind the descriptors of the snow on the ground, props through a table of their own.</summary>
+/// takes 1.25 MiB. Terrain finds it behind the descriptors of the snow on the ground, props through a table of their own.</summary>
 internal sealed unsafe partial class GpuDevice
 {
-    private const DXGI_FORMAT CloudShadowFormat = DXGI_FORMAT.DXGI_FORMAT_R16_UNORM;
+    private const DXGI_FORMAT CloudShadowFormat = DXGI_FORMAT.DXGI_FORMAT_R16G16_UNORM;
     private const uint CloudShadowGroundDescriptor = SnowGroundDescriptorOffset + 1;
     private const int CloudShadowConstantStride = 256;
     // The last ones belong to water and to the pass that writes the map.
