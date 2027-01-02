@@ -66,7 +66,7 @@ The effect takes the place of [ambient occlusion](ambient-occlusion.md): the sam
   light grows from frame to frame. Light goes over one surface only, not from there to the next.
 - **Failure:** if pipelines or the target cannot be created, the frame keeps the ambient occlusion that it asked for.
 
-The test with the ball allows 10 % around the exact share of the sky, as a mean over the ground 0.55 to 1.3 m in front of it. Single
+The test with the ball allows 5 % around the exact share of the sky, as a mean over the ground 0.55 to 1.3 m in front of it. Single
 places and places farther away differ more, and are mostly too dark.
 
 - The target has two bytes per pixel of the scene in the `SceneColor` ledger.

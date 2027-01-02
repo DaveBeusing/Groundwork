@@ -74,8 +74,8 @@ public sealed class NearLightPassTests
             places++;
         }
         Assert.IsGreaterThan(500, places);
-        Assert.AreEqual(1, light / exact, 0.1, $"Light over {places} places.");
-        Assert.AreEqual(1, cover / exact, 0.1, $"Cover over {places} places.");
+        Assert.AreEqual(1, light / exact, 0.05, $"Light over {places} places.");
+        Assert.AreEqual(1, cover / exact, 0.05, $"Cover over {places} places.");
 
         Vector3 Ray(int x, int y) => ahead + (2 * (x + 0.5f) / Width - 1) * top * Width / Height * right + (1 - 2 * (y + 0.5f) / Height) * top * up;
     }
