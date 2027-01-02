@@ -30,6 +30,7 @@ internal sealed partial class PlanetLandscape
     private const float CoarseShare = .7f, FineShare = .3f;
 
     private readonly PlanetLandscapeShape _shape;
+    private readonly PlanetGroundShapes? _ground;
     private readonly double _radius;
     private readonly uint _continents, _bends, _ranges, _ridges, _hills, _coarse, _fine, _rivers, _gullies;
     private readonly float _ledge, _inverseLedge, _ledgeShare;
@@ -37,11 +38,12 @@ internal sealed partial class PlanetLandscape
     // Immutable tiles of pure function values. A lost race only repeats work.
     private readonly Tile?[] _tiles = new Tile?[TileSlots];
 
-    internal PlanetLandscape(ulong seed, double radiusCells, PlanetLandscapeShape shape)
+    internal PlanetLandscape(ulong seed, double radiusCells, PlanetLandscapeShape shape, PlanetGroundShapes? ground = null)
     {
         if (!(radiusCells <= MaximumRadiusCells))
             throw new ArgumentOutOfRangeException(nameof(radiusCells), "The landscape generator supports up to 16,777,216 cells.");
         _shape = shape;
+        _ground = ground;
         _radius = radiusCells;
         _continents = Stream(0x434F4E54);
         _bends = Stream(0x42454E44);
@@ -296,6 +298,7 @@ internal sealed partial class PlanetLandscape
         Raise(x, y, z, length, ref cells, out height, out mountain, out inland, out rough);
         if (!lakes.IsEmpty)
             Fill(lakes, x / length * _radius, y / length * _radius, z / length * _radius, ref cells[Cells.Shores], ref height, ref rough);
+        _ground?.Apply(x / length * _radius, y / length * _radius, z / length * _radius, ref height, ref rough);
     }
 
     // Height of the ground without lakes.
