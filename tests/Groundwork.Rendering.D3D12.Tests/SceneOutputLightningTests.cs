@@ -400,8 +400,10 @@ public sealed partial class PresentationSmokeTests
         foreach (var temporal in new[] { false, true })
         {
             var view = temporal ? camera with { Sky = WithTemporalClouds(sky) } : camera;
-            if (temporal) await CompileTemporalCloudPasses(run, camera);
+            // The sky route takes no deck that reaches the ground, so other clouds compile the passes. Their light has to go first.
+            if (temporal) await CompileTemporalCloudPasses(run, run.NaturalCamera(rise: .1f) with { Sky = LayeredForegroundSky(run.NaturalSky(rise: .1f)) });
             var dark = await run.Draw(view);
+            for (var frame = 0; temporal && frame < 4; frame++) dark = await run.Draw(view);
             var lit = await run.Draw(view with { Lightning = flash });
             Assert.AreEqual(D3D12OpticalStatus.ReadyRasterForeground, lit.Snapshot.OpticalStatus, $"Refused: {lit.Snapshot.VolumeOpticalReason}.");
             SaveVolumeSeamEvidence(dark.Pixels, lit.Pixels, temporal ? "lightning-cloud-ground-temporal" : "lightning-cloud-ground");
