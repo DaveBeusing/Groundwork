@@ -137,7 +137,7 @@ public sealed partial class RenderPlanValidatorTests
         foreach (var format in Enum.GetValues<RenderResourceFormat>().Where(f => f != RenderResourceFormat.Buffer))
         {
             var texture = Color() with { Format = format, Usage = RenderResourceUsage.UnorderedAccess };
-            if (format is RenderResourceFormat.Rgba8Unorm or RenderResourceFormat.Rgba16Float or RenderResourceFormat.R32Float)
+            if (format is RenderResourceFormat.Rgba8Unorm or RenderResourceFormat.Rgba16Float or RenderResourceFormat.R32Float or RenderResourceFormat.R16Float)
                 ValidatePortable(new([texture], []));
             else
                 RejectPortable(RenderPlanError.InvalidResource, new([texture], []));

@@ -17,6 +17,7 @@ internal readonly record struct WetGround(Vector4 Eye, Vector4 Sky, Vector4 Sea)
     // Reflection of water straight from above.
     private const float Mirror = 0.02f;
     internal const float SoilRoughness = 0.45f, PuddleRoughness = 0.08f;
+    private const float FaintShare = 0.02f, ClearShare = 0.05f;
 
     // Higher than any eye, so nothing lies below a sea that the scene does not have.
     private const float NoSea = 1e9f;
@@ -72,6 +73,24 @@ internal readonly record struct WetGround(Vector4 Eye, Vector4 Sky, Vector4 Sea)
     /// <param name="height">Coarse layer of the fine structure, from about -1 to 1. Zero without fine structure.</param>
     internal static float Puddle(float height, float slope, float wet) =>
         Smooth(0.985f, 0.997f, slope) * Smooth(0.3f, 0.9f, wet) * Smooth(0.2f, 0.35f, -height);
+
+    /// <summary>Puts the reflected scene in the place of the sky, as GroundReflection.hlsl does. Almost all light of ground with a
+    /// small share is its own, so it follows no ray.</summary>
+    /// <param name="share">Share of the sky in the light of the ground, from <see cref="Share"/>.</param>
+    /// <param name="seen">The reflected scene, with its part of the reflection in w. The rest stays the sky.</param>
+    internal Vector3 Reflect(Vector3 color, float share, Vector4 seen) => share <= FaintShare ? color :
+        color + (Axis(seen) - seen.W * Axis(Sky)) * (share * Smooth(FaintShare, ClearShare, share));
+
+    /// <summary>Share of the sky that the ground reflects.</summary>
+    internal float Share(Vector3 local, Vector3 up, Vector3 normal, float puddle, float wet)
+    {
+        normal = Vector3.Normalize(Vector3.Lerp(normal, up, puddle));
+        var view = Vector3.Normalize(Axis(Eye) - local);
+        var rough = float.Lerp(SoilRoughness, PuddleRoughness, puddle);
+        var mirror = float.Lerp(0.7f * wet, 1, puddle) * (Mirror + (1 - Mirror - rough) * MathF.Pow(1 - Math.Clamp(Vector3.Dot(normal, view), 0, 1), 5));
+        // A direction that points into the ground sees the ground.
+        return mirror * Math.Clamp(1 + 4 * Vector3.Dot(Vector3.Reflect(-view, normal), up), 0, 1);
+    }
 
     /// <param name="color">Light that the ground scatters.</param>
     /// <param name="surface">Unit normal of the ground without the fine structure.</param>

@@ -75,9 +75,12 @@ internal sealed unsafe partial class GpuDevice
             var constants = SnowGroundConstants.Prepare(snows ? rain : rain with { GroundSnow = 0 }, scene.View);
             var offset = ((_nextFrame * (int)SnowGroundSceneSlots) + (int)_snowGroundSlot) * SnowGroundConstantStride;
             var mapped = new Span<byte>(_snowGroundMapped + offset, SnowGroundConstantStride);
+            // Two more than the real amount ask the ground for the mark of GroundReflection.hlsl.
+            var wet = WetGround.Prepare(rain, scene.View, scene.Water);
             MemoryMarshal.Write(mapped, in constants);
             MemoryMarshal.AsBytes(rain.Ground.Tops).CopyTo(mapped[sizeof(SnowGroundConstants)..]);
-            MemoryMarshal.Write(mapped[(sizeof(SnowGroundConstants) + RenderRainGround.Columns * sizeof(ushort))..], WetGround.Prepare(rain, scene.View, scene.Water));
+            MemoryMarshal.Write(mapped[(sizeof(SnowGroundConstants) + RenderRainGround.Columns * sizeof(ushort))..], _recordingGroundMirror && rain.GroundReflections && wet.Eye.W > 0
+                ? wet with { Eye = wet.Eye + new Vector4(0, 0, 0, 2) } : wet);
             value = new() { BufferLocation = _snowGroundConstants->GetGPUVirtualAddress() + (ulong)offset,
                 SizeInBytes = SnowGroundConstantStride };
             descriptor = &value;

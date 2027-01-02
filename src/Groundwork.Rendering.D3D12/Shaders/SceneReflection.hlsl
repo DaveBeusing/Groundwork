@@ -1,14 +1,22 @@
-// The scene before its water, prepared for reflections. SceneReflectionImage is the CPU reference. Each group writes all levels
+// The scene before its water and its wet ground, prepared for reflections. SceneReflectionImage is the CPU reference. Each group writes all levels
 // of 64 x 64 pixels at once, so no level waits for another one.
 cbuffer MirrorFrame : register(b0)
 {
     int2 Size;
+    float DepthOffset;
+    float DepthScale;
+    // The sky that wet ground already reflects, and the fog in front of it.
+    float3 Sky;
+    float FogOpacity;
+    float FogStart;
+    float FogScale;
 };
 Texture2D<float> SceneDepth : register(t0);
 Texture2D<float4> SceneColor : register(t1);
-// Each pass binds its own levels.
+// Each pass binds its own levels, or the marks.
 RWTexture2D<float> DepthLevels[6] : register(u0);
 RWTexture2D<float4> ColorLevels[6] : register(u0);
+RWTexture2D<float> Marks : register(u0);
 
 groupshared float s_depth[32 * 32];
 groupshared float4 s_color[32 * 32];
@@ -59,9 +67,15 @@ void MirrorColorCS(uint2 id : SV_DispatchThreadID, uint2 local : SV_GroupThreadI
     for (int part = 0; part < 4; part++)
     {
         int3 pixel = int3(Inside(2 * int2(id) + int2(part & 1, part >> 1)), 0);
-        float3 color = SceneColor.Load(pixel).rgb;
+        float4 scene = SceneColor.Load(pixel);
+        float depth = SceneDepth.Load(pixel);
+        float3 color = scene.rgb;
+        // Wet ground appears without its own reflection of the sky, which something else may hide there.
+        [branch]
+        if (scene.a <= -1)
+            color = max(color - frac(-scene.a) * Sky * (1 - FogOpacity * saturate((DepthOffset / (DepthScale - depth) - FogStart) * FogScale)), 0);
         // The sky comes later. A color without a number would spread over all levels.
-        if (SceneDepth.Load(pixel) < 1 && all(isfinite(color)))
+        if (depth < 1 && all(isfinite(color)))
             value += float4(color, 1);
     }
     value *= 0.25;
@@ -78,4 +92,11 @@ void MirrorColorCS(uint2 id : SV_DispatchThreadID, uint2 local : SV_GroupThreadI
 #undef STORE
 #undef LEVELS
 #undef COMBINE
+}
+
+// The pass that changes the scene color cannot read its alpha.
+[numthreads(8, 8, 1)]
+void MirrorMarkCS(uint2 id : SV_DispatchThreadID)
+{
+    Marks[id] = SceneColor.Load(int3(id, 0)).a;
 }

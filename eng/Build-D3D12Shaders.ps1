@@ -106,6 +106,8 @@ $shaders = @(
     @{ EntryPoint = 'WaterMirrorPS'; Profile = 'ps_6_0'; Output = 'WaterMirror.ps.dxil'; Source = 'Water.hlsl' },
     @{ EntryPoint = 'MirrorDepthCS'; Profile = 'cs_6_0'; Output = 'MirrorDepth.cs.dxil'; Source = 'SceneReflection.hlsl' },
     @{ EntryPoint = 'MirrorColorCS'; Profile = 'cs_6_0'; Output = 'MirrorColor.cs.dxil'; Source = 'SceneReflection.hlsl' },
+    @{ EntryPoint = 'MirrorMarkCS'; Profile = 'cs_6_0'; Output = 'MirrorMark.cs.dxil'; Source = 'SceneReflection.hlsl' },
+    @{ EntryPoint = 'GroundReflectionPS'; Profile = 'ps_6_0'; Output = 'GroundReflection.ps.dxil'; Source = 'GroundReflection.hlsl' },
     @{ EntryPoint = 'WaterSimplePS'; Profile = 'ps_6_0'; Output = 'WaterSimple.ps.dxil'; Source = 'Water.hlsl' },
     @{ EntryPoint = 'WaterDepthPS'; Profile = 'ps_6_0'; Output = 'WaterDepth.ps.dxil'; Source = 'Water.hlsl' },
     @{ EntryPoint = 'WaterCopyPS'; Profile = 'ps_6_0'; Output = 'WaterCopy.ps.dxil'; Source = 'Water.hlsl' },

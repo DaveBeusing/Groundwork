@@ -27,7 +27,8 @@ internal record struct SceneReflectionConstants
 /// <param name="ViewDepth">Of the thing that the image shows there, in meters along the view. Infinite for the sky.</param>
 /// <param name="Found">The ray meets what the image shows there. Otherwise it ends in the sky, went behind this place, or left the
 /// image at its side.</param>
-internal readonly record struct SceneReflectionHit(float X, float Y, float Weight, int Steps, float ViewDepth = 0, bool Found = false);
+internal readonly record struct SceneReflectionHit(float X, float Y, float Weight, int Steps, float ViewDepth = 0, bool Found = false,
+    float Above = 0);
 
 /// <summary>
 /// CPU reference for reflections from the image on screen. A ray walks over the image through a pyramid of nearest depths.
@@ -44,6 +45,10 @@ internal static class SceneReflection
     private const float ThicknessMeters = 0.3f, ThicknessPerMeter = 0.02f;
     // Reflections fade out over this share of the image at its upper and lower edge, so nothing appears at once while the camera turns.
     internal const float EdgeShare = 0.06f;
+    // So far above the first row, as a sine, the scene ends.
+    private const float AboveStart = 0.1f, AboveEnd = 0.6f;
+    // The first row counts from this far below the horizon, as a sine.
+    private const float HorizonShare = 0.1f;
     // A ray this close to the edge of a cell, in pixels, is already in the next one. Otherwise rounding could hold it there.
     private const float Nudge = 1f / 64;
 
@@ -103,13 +108,13 @@ internal static class SceneReflection
         var start = new Vector2(x + .5f, y + .5f);
         var origin = new Vector3((2 * start.X / constants.Width - 1) * constants.RayX, (1 - 2 * start.Y / constants.Height) * constants.RayY, 1) *
             (constants.DepthOffset / (constants.DepthScale - surfaceDepth));
-        return Trace(constants, pyramid, start, origin, Vector3.Normalize(Vector3.Reflect(origin, normal)), up);
+        return Trace(constants, pyramid, start, origin, Vector3.Normalize(Vector3.Reflect(origin, normal)), up, up);
     }
 
     /// <summary>Follows one ray.</summary>
     /// <param name="start">Where the image shows the origin, in pixels.</param>
     internal static SceneReflectionHit Trace(in SceneReflectionConstants constants, float[][] pyramid, Vector2 start, Vector3 origin,
-        Vector3 direction, Vector3 up)
+        Vector3 direction, Vector3 up, Vector3 zenith)
     {
         var c = constants;
         if (!(Vector3.Dot(direction, up) > 0))
@@ -126,8 +131,9 @@ internal static class SceneReflection
         var inverse = 1 / origin.Z;
         var inverseStep = (endless ? 0 : 1 / far.Z) - inverse;
         var path = Pixel(far) - start;
+        // So close to the view itself, the reflection shows what lies there without the mirror.
         if (!(MathF.Max(MathF.Abs(path.X), MathF.Abs(path.Y)) > 1))
-            return default;
+            return new(start.X, start.Y, Edge(start.X, start.Y), 0, origin.Z);
         var ahead = Nudge * new Vector2(MathF.Sign(path.X), MathF.Sign(path.Y));
 
         var level = 0;
@@ -173,7 +179,7 @@ internal static class SceneReflection
                 {
                     // Within the pixel that was met, also where the ray comes in exactly at its edge.
                     var hit = Vector2.Clamp(start + meets * path, new(column + Nudge, row + Nudge), new(column + 1 - Nudge, row + 1 - Nudge));
-                    return new(hit.X, hit.Y, Edge(hit.Y / c.Height), steps + 1, surface, inside);
+                    return new(hit.X, hit.Y, Edge(hit.X, hit.Y), steps + 1, surface, inside);
                 }
             }
             else
@@ -188,11 +194,18 @@ internal static class SceneReflection
         if (steps == MaximumSteps && inFront)
             (inFront, behind, behindDepth) = (false, start + at * path, 1 / (inverse + at * inverseStep));
         if (!inFront)
-            return new(behind.X, behind.Y, Edge(behind.Y / c.Height), steps, behindDepth);
+            return new(behind.X, behind.Y, Edge(behind.X, behind.Y), steps, behindDepth);
         // Blurred, the sky beside a mountain shows a part of it.
         var last = Pixel(far);
-        return endless ? new(Math.Clamp(last.X, .5f, c.Width - .5f), last.Y, Edge(last.Y / c.Height), steps, float.PositiveInfinity)
-            : new(0, 0, 0, steps);
+        if (endless) return new(Math.Clamp(last.X, .5f, c.Width - .5f), last.Y, Edge(last.X, last.Y), steps, float.PositiveInfinity);
+        // Above the image the scene goes on like its first row and slowly ends, as long as this row is not ground.
+        if (last.Y > 1 || direction.Z <= 0) return new(0, 0, 0, steps);
+        // The first part keeps all of it, because a near thing in the image can also lie so far above this row for the ray.
+        var above = MathF.Max(Vector3.Dot(direction - Vector3.Normalize(Ray(last)), zenith), 0);
+        var weight = Trust(last.X) * (1 - Smooth((above - AboveStart) / (AboveEnd - AboveStart)));
+        return weight > 0 ? new(Math.Clamp(last.X, .5f, c.Width - .5f), .5f, weight, steps, far.Z, Above: above) : new(0, 0, 0, steps);
+
+        float Trust(float column) => Smooth(1 + Vector3.Dot(Vector3.Normalize(Ray(new(Math.Clamp(column, 0, c.Width), 0))), zenith) / HorizonShare);
 
         float Inverse(float depth) => depth < 1 ? (c.DepthScale - depth) / c.DepthOffset : 0;
 
@@ -220,10 +233,16 @@ internal static class SceneReflection
             }
         }
 
-        static float Edge(float share)
+        float Edge(float column, float row)
         {
-            var inside = Math.Clamp(MathF.Min(share, 1 - share) / EdgeShare, 0, 1);
-            return inside * inside * (3 - 2 * inside);
+            var share = row / c.Height;
+            return MathF.Max(Smooth(MathF.Min(share, 1 - share) / EdgeShare), share < .5f ? Trust(column) : 0);
+        }
+
+        static float Smooth(float value)
+        {
+            value = Math.Clamp(value, 0, 1);
+            return value * value * (3 - 2 * value);
         }
     }
 }

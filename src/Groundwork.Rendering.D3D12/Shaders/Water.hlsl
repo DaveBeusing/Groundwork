@@ -723,8 +723,7 @@ float4 Mirrored(WaterVertex input, float3 direction, float distance, float viewD
     float2 rim = float2(length(Right), length(Top));
     float3x3 camera = float3x3(Right / rim.x, Top / rim.y, Forward);
     // A wave can turn the ray down to the next wave, which throws it up again.
-    float rise = dot(reflected, normal);
-    reflected += (max(abs(rise), 0.0001) - rise) * normal;
+    reflected = RaiseMirrorRay(reflected, normal);
     float3 origin = mul(camera, direction * distance), up = mul(camera, normal);
     MirrorView view;
     view.Edge = rim;
@@ -733,7 +732,7 @@ float4 Mirrored(WaterVertex input, float3 direction, float distance, float viewD
     view.Near = NearPlane;
     view.Size = ImageSize;
     MirrorHit hit = TraceMirror(view, SceneDepth, MirrorDepth, float2(0.5 + 0.5 * input.Screen.x, 0.5 - 0.5 * input.Screen.y) * ImageSize, origin,
-        normalize(mul(camera, reflected)), up);
+        normalize(mul(camera, reflected)), up, up);
     [branch]
     if (hit.Weight == 0)
         return 0;

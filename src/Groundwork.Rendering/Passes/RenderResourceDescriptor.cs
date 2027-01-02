@@ -39,7 +39,8 @@ public enum RenderResourceFormat
     Bc1UnormSrgb,
     Rgba32Float,
     Rg16Float,
-    R32Float
+    R32Float,
+    R16Float
 }
 
 public enum RenderExtentClass

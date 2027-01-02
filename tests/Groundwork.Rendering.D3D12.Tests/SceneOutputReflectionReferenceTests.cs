@@ -96,8 +96,8 @@ public sealed class SceneOutputReflectionReferenceTests
                 if (!view.NearBoundary(x, y) && view.ShowsAround(place, box)) missed++;
                 continue;
             }
-            // Close to the upper and lower edge of the image a reflection fades out.
-            var edge = MathF.Min(hit.Y, height - hit.Y) / height;
+            // Close to the lower edge of the image a reflection fades out. At the upper edge it does where that edge shows only ground.
+            var edge = view.ShowsSkyAt(hit.X) ? 1 - hit.Y / height : MathF.Min(hit.Y, height - hit.Y) / height;
             // Just inside the margin the weight rounds to one.
             if (MathF.Abs(edge - SceneReflection.EdgeShare) > 1e-3f)
                 Assert.AreEqual(edge > SceneReflection.EdgeShare, hit.Weight == 1, $"Weight {hit.Weight} at {edge} of the image.");
@@ -138,6 +138,35 @@ public sealed class SceneOutputReflectionReferenceTests
         Assert.IsGreaterThan(0, SceneReflection.Trace(view.Constants, pyramid, x, y, depth, up, up).Weight);
         var away = view.ToCamera(Vector3.Normalize(new(0, 1, .3f)));
         Assert.AreEqual(default, SceneReflection.Trace(view.Constants, pyramid, x, y, depth, away, up));
+    }
+
+    /// <summary>A camera that looks down cuts the forest at the far shore. The water must not show the sky from there on.</summary>
+    [TestMethod]
+    public void RayAboveTheImageFollowsItsFirstRowAndSlowlyEnds()
+    {
+        // The upper edge of the image lies 9 degrees over the horizon, and a wall fills the distance.
+        const int width = 320, height = 180;
+        const float pitch = -.35f;
+        var constants = SceneReflection.Prepare(FieldOfView, width, height, Near, Far);
+        var turn = Matrix4x4.CreateRotationX(pitch);
+        var up = new Vector3(0, turn.M22, -turn.M32);
+        var depth = Enumerable.Repeat(constants.DepthScale - constants.DepthOffset / 60, width * height).ToArray();
+        var pyramid = SceneReflection.BuildPyramid(constants, depth);
+        var origin = new Vector3(0, -.3f, 1) * 8;
+        var start = new Vector2(width / 2f, (1 + .3f / constants.RayY) * height / 2);
+        var weights = new List<float>();
+        for (var degrees = 1; degrees < 60; degrees++)
+        {
+            var (sine, cosine) = MathF.SinCos(degrees * MathF.PI / 180);
+            var ahead = Vector3.Normalize(Vector3.UnitZ - Vector3.Dot(Vector3.UnitZ, up) * up);
+            var hit = SceneReflection.Trace(constants, pyramid, start, origin, cosine * ahead + sine * up, up, up);
+            if (hit.Above > 0) Assert.AreEqual(.5f, hit.Y);
+            weights.Add(hit.Weight);
+        }
+        Assert.AreEqual(1, weights[0]);
+        Assert.AreEqual(0, weights[^1]);
+        for (var index = 1; index < weights.Count; index++)
+            Assert.IsTrue(weights[index] <= weights[index - 1] && weights[index - 1] - weights[index] < .08f, $"The weight jumps at {index} degrees.");
     }
 
     /// <summary>While the camera turns, the reflection must change as an image with 16 samples for each pixel does. A change that
@@ -255,6 +284,8 @@ public sealed class SceneOutputReflectionReferenceTests
                 _reflected[index] = box == Mirror ? Intersect(_positions[index], Vector3.Reflect(ray, Vector3.UnitY)).Box : -2;
             }
         }
+
+        internal bool ShowsSkyAt(float column) => Vector3.Transform(new Vector3((2 * column / Width - 1) * Constants.RayX, Constants.RayY, 1), _turn).Y >= 0;
 
         internal Vector3 Position(int x, int y) => _positions[y * Width + x];
 

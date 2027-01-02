@@ -149,6 +149,8 @@ public sealed unsafe class D3D12DeviceSession : IDisposable
         Mirror,
         MirrorWaterColor,
         MirrorWaterOptical,
+        GroundMirror,
+        GroundMirrorOptical,
         Rain,
         Snow,
         PropShadow,
@@ -313,7 +315,7 @@ public sealed unsafe class D3D12DeviceSession : IDisposable
                     AtlasPipelineSet.Water or AtlasPipelineSet.Rain or AtlasPipelineSet.PropShadow or
                     AtlasPipelineSet.Terrain or AtlasPipelineSet.Props or AtlasPipelineSet.PropFade or
                     AtlasPipelineSet.Occlusion or AtlasPipelineSet.PropReceiver or
-                    AtlasPipelineSet.NearLight or AtlasPipelineSet.Mirror => 1,
+                    AtlasPipelineSet.NearLight or AtlasPipelineSet.Mirror or AtlasPipelineSet.GroundMirror => 1,
                 AtlasPipelineSet.MeshCorrection or AtlasPipelineSet.FusedShadow or AtlasPipelineSet.FusedAppearance or
                     AtlasPipelineSet.FusedAppearanceShadow or AtlasPipelineSet.FusedPbr or AtlasPipelineSet.FusedPbrShadow or
                     AtlasPipelineSet.ParallelChart or AtlasPipelineSet.AirOnlyChart or AtlasPipelineSet.PrefilterGraphics or
@@ -321,7 +323,7 @@ public sealed unsafe class D3D12DeviceSession : IDisposable
                     AtlasPipelineSet.PropShadowFade or AtlasPipelineSet.PropShadowMask or AtlasPipelineSet.OcclusionOptical or
                     AtlasPipelineSet.PropReceiverFade or AtlasPipelineSet.WaterColor or AtlasPipelineSet.SimpleWaterColor or
                     AtlasPipelineSet.SimpleWaterOptical or AtlasPipelineSet.NearLightOptical or
-                    AtlasPipelineSet.MirrorWaterColor or AtlasPipelineSet.MirrorWaterOptical => 0,
+                    AtlasPipelineSet.MirrorWaterColor or AtlasPipelineSet.MirrorWaterOptical or AtlasPipelineSet.GroundMirrorOptical => 0,
                 _ => 2,
             };
             for (var i = 0; i < objects.Length; i++)

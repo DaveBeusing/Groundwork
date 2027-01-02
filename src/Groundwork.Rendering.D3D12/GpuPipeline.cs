@@ -1089,14 +1089,21 @@ internal sealed unsafe partial class GpuDevice
             }
             else if (pass == GpuPassPlan.Mirror)
             {
-                // A part of the time of water.
+                // A part of the time of water, also where only wet ground reflects.
                 if (shadowTiming is { MeasuresSky: true })
                     timingLayout.WaterStart = shadowTiming.Stamp(commands, ref timingLayout);
-                WriteMirror(commands, target, optical: _recordingVolumeForeground);
+                WriteMirror(commands, target, frame.Scene!.Value, optical: _recordingVolumeForeground);
+            }
+            else if (pass == GpuPassPlan.GroundMirror)
+            {
+                DrawGroundMirror(commands, target, rtv, frame.Scene!.Value, optical: _recordingVolumeForeground,
+                    keepsWorld: _recordingForegroundReplay && !_compositeOwnsOpaque);
+                if (shadowTiming is { MeasuresSky: true })
+                    timingLayout.WaterEnd = shadowTiming.Stamp(commands, ref timingLayout);
             }
             else if (pass == GpuPassPlan.Water)
             {
-                if (shadowTiming is { MeasuresSky: true } && !_recordingMirror)
+                if (shadowTiming is { MeasuresSky: true } && timingLayout.WaterStart == 0)
                     timingLayout.WaterStart = shadowTiming.Stamp(commands, ref timingLayout);
                 WriteWaterConstants(target, frame.Scene!.Value);
                 DrawWater(commands, target, rtv, simple: frame.Scene!.Value.Water!.Value.Simple, optical: _recordingVolumeForeground,

@@ -147,6 +147,8 @@
       <EmbeddedResource Include="$(_ShaderDirectory)/WaterMirror.ps.dxil" LogicalName="WaterMirror.ps.dxil" WithCulture="false" />
       <EmbeddedResource Include="$(_ShaderDirectory)/MirrorDepth.cs.dxil" LogicalName="MirrorDepth.cs.dxil" WithCulture="false" />
       <EmbeddedResource Include="$(_ShaderDirectory)/MirrorColor.cs.dxil" LogicalName="MirrorColor.cs.dxil" WithCulture="false" />
+      <EmbeddedResource Include="$(_ShaderDirectory)/MirrorMark.cs.dxil" LogicalName="MirrorMark.cs.dxil" WithCulture="false" />
+      <EmbeddedResource Include="$(_ShaderDirectory)/GroundReflection.ps.dxil" LogicalName="GroundReflection.ps.dxil" WithCulture="false" />
       <EmbeddedResource Include="$(_ShaderDirectory)/WaterSimple.ps.dxil" LogicalName="WaterSimple.ps.dxil" WithCulture="false" />
       <EmbeddedResource Include="$(_ShaderDirectory)/WaterDepth.ps.dxil" LogicalName="WaterDepth.ps.dxil" WithCulture="false" />
       <EmbeddedResource Include="$(_ShaderDirectory)/WaterCopy.ps.dxil" LogicalName="WaterCopy.ps.dxil" WithCulture="false" />

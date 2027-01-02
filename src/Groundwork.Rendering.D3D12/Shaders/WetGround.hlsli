@@ -3,13 +3,15 @@
 float WetGroundWeight(float3 local, float3 normal)
 {
     [branch] if (WetGroundEye.w <= 0) return 0;
+    // Two more ask for the mark of the ground that reflects the scene.
+    float amount = WetGroundEye.w - (WetGroundEye.w >= 2 ? 2 : 0);
     float magnitude = dot(normal, normal);
     if (!(magnitude > 0) || !all(isfinite(local))) return 0;
     float slope = dot(normal * rsqrt(magnitude), SnowGroundUpMinimum.xyz);
     float3 away = local - WetGroundEye.xyz;
     float along = dot(away, WetGroundSea.xyz);
     float aboveSea = WetGroundSea.w + along + WetGroundSky.w * (dot(away, away) - along * along);
-    float wet = WetGroundEye.w * smoothstep(-0.1, 0.3, slope) * smoothstep(0, 0.5, aboveSea);
+    float wet = amount * smoothstep(-0.1, 0.3, slope) * smoothstep(0, 0.5, aboveSea);
     float3 position = float3(dot(local, SnowGroundEastStrength.xyz), dot(local, SnowGroundNorthMinimum.xyz),
         dot(local, SnowGroundUpMinimum.xyz)) + SnowGroundOrigin.xyz;
     float2 cell = position.xy - float2(SnowGroundNorthMinimum.w, SnowGroundUpMinimum.w);
@@ -39,7 +41,7 @@ float3 WetGroundColor(float3 color, float wet)
 }
 
 float3 WetGroundLight(float3 color, float3 local, float3 offset, float footprint, bool structured, float3 surface, float3 normal, float wet,
-    float3 toLight, float3 direct)
+    float3 toLight, float3 direct, inout float mark)
 {
     float3 up = SnowGroundUpMinimum.xyz;
     surface = normalize(surface);
@@ -69,6 +71,9 @@ float3 WetGroundLight(float3 color, float3 local, float3 offset, float footprint
     // A direction that points into the ground sees the ground.
     float sky = saturate(1 + 4 * dot(reflect(-view, normal), up));
     color = color * (1 - 0.4 * puddle) * (1 - mirror) + WetGroundSky.rgb * (mirror * sky);
+    // For GroundReflection.hlsl: the share of the sky after the point, and before it how much of a puddle this is.
+    if (WetGroundEye.w >= 2)
+        mark = -(1 + round(3 * puddle) + min(mirror * sky, 0.999));
     float lit = saturate(dot(normal, toLight));
     [branch] if (lit > 0 && facing > 0 && any(direct > 0))
     {

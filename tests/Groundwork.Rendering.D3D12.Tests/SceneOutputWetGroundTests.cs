@@ -87,6 +87,26 @@ public sealed class SceneOutputWetGroundTests
     }
 
     [TestMethod]
+    public void TheReflectedSceneTakesThePlaceOfTheSkyThatItHides()
+    {
+        var wet = new WetGround(new(0, 2, 0, 1), new(.5f, .6f, .7f, 0), default);
+        var bare = wet with { Sky = Vector4.Zero };
+        foreach (var puddle in new[] { 0f, 1f })
+        foreach (var metres in new[] { 1f, 6f, 40f })
+        {
+            var local = new Vector3(metres, 0, 0);
+            var share = wet.Share(local, Vector3.UnitY, Vector3.UnitY, puddle, 1);
+            var (with, without) = (Lit(wet), Lit(bare));
+            Assert.AreEqual(share * .6f, with.Y - without.Y, 1e-5f);
+            // Nothing in the image leaves the sky, and a black scene takes it away.
+            Assert.AreEqual(with, wet.Reflect(with, share, Vector4.Zero));
+            if (share > .05f) Assert.AreEqual(without.Y, wet.Reflect(with, share, Vector4.UnitW).Y, 1e-5f);
+
+            Vector3 Lit(in WetGround ground) => ground.Light(new(.05f), local, Vector3.UnitY, Vector3.UnitY, Vector3.UnitY, puddle, 1, Vector3.UnitY, Vector3.Zero);
+        }
+    }
+
+    [TestMethod]
     public void GroundThatTurnsAwayFromTheSunHasNoGlint()
     {
         // The fine structure still leans to the sun, and no shadow helps.
