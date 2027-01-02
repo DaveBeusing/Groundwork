@@ -28,6 +28,15 @@ internal sealed unsafe partial class GpuDevice
 
     private void PrepareShadowPipelines()
     {
+        // After a failure of the depth pipeline, a retry keeps the pairs that this renderer has registered already.
+        if (_shadowNormalPipeline == null)
+            PrepareShadowColorPipelines();
+        // The depth pipeline has no color target, so it is the only one without a peer and without a pixel shader.
+        _shadowDepthPipeline = CreateFramePipeline(_shadowDepthRoot, sky: false, depthOnly: true);
+    }
+
+    private void PrepareShadowColorPipelines()
+    {
         Span<nint> roots = stackalloc nint[2];
         Span<nint> pipelines = stackalloc nint[2];
         if (TryAcquirePeers(D3D12DeviceSession.AtlasPipelineSet.TerrainShadow, roots, pipelines))
@@ -46,8 +55,6 @@ internal sealed unsafe partial class GpuDevice
             RetainPeers(D3D12DeviceSession.AtlasPipelineSet.TerrainShadow, [(nint)_shadowDepthRoot, (nint)_shadowColorRoot],
                 [(nint)_shadowColorPipeline, (nint)_shadowNormalPipeline]);
         }
-        // The depth pipeline has no color target, so it is the only one without a peer and without a pixel shader.
-        _shadowDepthPipeline = CreateFramePipeline(_shadowDepthRoot, sky: false, depthOnly: true);
     }
 
     private void InitializeShadows()
