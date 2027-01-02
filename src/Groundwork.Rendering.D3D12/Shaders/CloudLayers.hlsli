@@ -248,24 +248,27 @@ float CloudLayerDensity(CloudLayerConstants stack, CloudColumnView view, uint la
     envelope *= lerp(1, saturate(0.35 + height / 0.25), detail * (1 - 0.5 * anvil));
     // Bulges of three sizes. The smallest soften the margin.
     float carve = 0.5;
-    // The largest bulges also shade each other.
-    [branch] if (carving == CLOUD_FOLDED && detail > 0)
-        carve += 0.9 * detail * (CLOUD_BULGE_MEAN - CloudBulges(CloudBend(CloudTurn(CloudChart(stack, layer, position * shell.w))), seed ^ 0xbb67ae85u));
-    [branch] if (!lightSample)
+    [branch] if (!lightSample || (carving == CLOUD_FOLDED && detail > 0))
     {
-        float3 fine = CloudChart(stack, layer, position * shell.w);
         // Whole-number turns keep the period of the advection. Three axes and bent cells hide the noise grid.
+        float3 fine = CloudChart(stack, layer, position * shell.w);
         float3 second = float3(dot(fine, float3(1, 4, 8)), dot(fine, float3(4, 7, -4)), dot(fine, float3(8, -4, 1)));
         fine = CloudTurn(fine);
-        // Detail has deeper folds instead of the smallest bulges. That saves a lookup and keeps the margins steady.
-        float small = 0;
-        [branch] if (detail < 1)
+        float large = CloudBulges(CloudBend(fine), seed ^ 0xbb67ae85u);
+        // The largest bulges also shade each other.
+        carve += 0.9 * detail * (CLOUD_BULGE_MEAN - large);
+        [branch] if (!lightSample)
         {
-            float3 third = float3(dot(fine, float3(2, 3, 6)), dot(fine, float3(3, -6, 2)), dot(fine, float3(6, 2, -3)));
-            small = lerp(0.2, 0, detail) * CloudBulges(CloudBend(third), seed ^ 0xa54ff53au);
+            // Detail has deeper folds instead of the smallest bulges. That saves a lookup and keeps the margins steady.
+            float small = 0;
+            [branch] if (detail < 1)
+            {
+                float3 third = float3(dot(fine, float3(2, 3, 6)), dot(fine, float3(3, -6, 2)), dot(fine, float3(6, 2, -3)));
+                small = lerp(0.2, 0, detail) * CloudBulges(CloudBend(third), seed ^ 0xa54ff53au);
+            }
+            carve = 1 - (0.5 * large + 0.3 * CloudBulges(CloudBend(second), seed ^ 0x3c6ef372u) + small);
+            carve = lerp(carve, 0.5 + 1.3 * (carve - 1 + 0.8 * CLOUD_BULGE_MEAN), detail);
         }
-        carve = 1 - (0.5 * CloudBulges(CloudBend(fine), seed ^ 0xbb67ae85u) + 0.3 * CloudBulges(CloudBend(second), seed ^ 0x3c6ef372u) + small);
-        carve = lerp(carve, 0.5 + 1.3 * (carve - 1 + 0.8 * CLOUD_BULGE_MEAN), detail);
     }
     carve *= lerp(lerp(0.5, 0.85, convection), 1, streaks);
     // Droplets grow on the way up: a cloud is thin at its base and margin and dense in its upper middle.
@@ -277,7 +280,7 @@ float CloudLayerDensity(CloudLayerConstants stack, CloudColumnView view, uint la
 float CloudLayersExtinction(CloudLayerConstants stack, CloudColumnView view, float3 position, uint carving, float level)
 {
     float sum = 0;
-    [unroll] for (uint layer = 0; layer < CLOUD_LAYER_COUNT; layer++)
+    [loop] for (uint layer = 0; layer < CLOUD_LAYER_COUNT; layer++)
         [branch] if (stack.Shell[layer].z > 0)
             sum += CloudLayerDensity(stack, view, layer, position, carving, level) * stack.Shell[layer].z;
     return sum;
