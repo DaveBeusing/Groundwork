@@ -59,7 +59,7 @@ internal sealed unsafe partial class GpuDevice
     {
         _propWindFrame = default;
         if (scene is not { PropWind: { Strength: > 0 } wind, PropOrigin: { IsValid: true } origin, PropEye: { IsValid: true } eye } ||
-            PropStream is not { WindModels: not 0 } stream || _propUnavailable || !TryInitializePropWind(stream))
+            PropStream is not { WindModels.IsEmpty: false } stream || _propUnavailable || !TryInitializePropWind(stream))
             return;
         for (var asset = 0; asset < stream.Assets.Length; asset++)
             if (stream.Assets[asset].NearWind is { } weights)

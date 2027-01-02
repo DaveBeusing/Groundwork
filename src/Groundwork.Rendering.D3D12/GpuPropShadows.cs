@@ -31,7 +31,7 @@ internal sealed unsafe partial class GpuDevice
 
     // Everything besides the terrain key that decides the prop depth of a cascade.
     private readonly record struct PropShadowState(D3D12PropCells? Stream, ulong ViewVersion, ulong ResidentRevision,
-        ulong Casters, ulong FadingCasters, ulong BlendedCasters, PropPoint BlendEye, GpuPropMaterialSet? Materials, bool Fading,
+        PropModelSet Casters, PropModelSet FadingCasters, PropModelSet BlendedCasters, PropPoint BlendEye, GpuPropMaterialSet? Materials, bool Fading,
         PropWindState Wind, bool CutsLeaves);
 
     [StructLayout(LayoutKind.Sequential)]
@@ -67,17 +67,17 @@ internal sealed unsafe partial class GpuDevice
     {
         if (state.Stream is not { } stream || !map.Cascade.Valid)
             return state;
-        var fading = _propFadeRunning ? state.FadingCasters : 0;
-        var swaying = _propWindFrame.Moving ? state.Casters & stream.WindModels : 0;
-        if ((fading | swaying) == 0)
+        var fading = _propFadeRunning ? state.FadingCasters : default;
+        var swaying = _propWindFrame.Moving ? state.Casters & stream.WindModels : default;
+        if (fading.IsEmpty && swaying.IsEmpty)
             return state;
         var origin = scene.PropOrigin.GetValueOrDefault();
         var column = PropShadowColumnOf(map);
         lock (stream.Gate)
             return state with
             {
-                Fading = fading != 0 && stream.Admission.HasFadingShadowCaster(scene.PropEye, origin, column, fading, _propFadeProgress),
-                Wind = swaying != 0 && stream.Admission.HasSwayingShadowCaster(scene.PropEye, origin, column, swaying) ? _propWindFrame : default,
+                Fading = !fading.IsEmpty && stream.Admission.HasFadingShadowCaster(scene.PropEye, origin, column, fading, _propFadeProgress),
+                Wind = !swaying.IsEmpty && stream.Admission.HasSwayingShadowCaster(scene.PropEye, origin, column, swaying) ? _propWindFrame : default,
             };
     }
 
@@ -87,25 +87,25 @@ internal sealed unsafe partial class GpuDevice
     private PropShadowState ReadPropShadowState(in RenderScene scene, bool cutsLeaves)
     {
         if (_volumeOpticalAdmission.OmitsProps || _propUnavailable || _propMeshes is null ||
-            _propMeshCursor != _propMeshes.Length || PropStream is not { ShadowCasters: not 0 } stream ||
+            _propMeshCursor != _propMeshes.Length || PropStream is not { ShadowCasters.IsEmpty: false } stream ||
             PropTerrain is not { } terrain || scene.PropOrigin is not { IsValid: true } || !scene.PropEye.IsValid)
             return default;
         lock (stream.Gate)
         {
             if (!CanDrawProps(stream, terrain) || !TryPreparePropShadows(stream))
                 return default;
-            ulong casters = 0, fading = 0;
+            PropModelSet casters = default, fading = default;
             for (var asset = 0; asset < stream.Assets.Length; asset++)
-                if ((stream.ShadowCasters >> asset & 1) != 0 && CanDrawPropShadow(stream.Assets[asset]))
+                if (stream.ShadowCasters.Contains(asset) && CanDrawPropShadow(stream.Assets[asset]))
                 {
-                    casters |= 1UL << asset;
-                    if (_propFadeShown && FadesWhenDrawn(stream.Assets[asset])) fading |= 1UL << asset;
+                    casters = casters.With(asset);
+                    if (_propFadeShown && FadesWhenDrawn(stream.Assets[asset])) fading = fading.With(asset);
                 }
             // The shares of blended meshes change with the eye, also where the map itself stays in place.
             var blended = casters & stream.Admission.BlendedModels;
-            var eye = blended == 0 ? default : new PropPoint(Math.Round(scene.PropEye.X * 4) / 4,
+            var eye = blended.IsEmpty ? default : new PropPoint(Math.Round(scene.PropEye.X * 4) / 4,
                 Math.Round(scene.PropEye.Y * 4) / 4, Math.Round(scene.PropEye.Z * 4) / 4);
-            return casters == 0 ? default : new(stream, stream.ViewVersion, stream.Admission.ResidentColorRevision, casters, fading, blended, eye,
+            return casters.IsEmpty ? default : new(stream, stream.ViewVersion, stream.Admission.ResidentColorRevision, casters, fading, blended, eye,
                 stream.HasMaskedShadowCasters ? _frameTerrainMaterials?.PropMaterials : null, Fading: false, Wind: default,
                 CutsLeaves: cutsLeaves && _propShadowLeafPipeline != null && !_propSurfacesUnavailable);
         }
@@ -150,7 +150,7 @@ internal sealed unsafe partial class GpuDevice
     private void PreparePropShadowPipelines(D3D12PropCells stream)
     {
         // The root follows the mip tail option and the wind. Session pipelines have the default one.
-        var wind = stream.WindModels != 0;
+        var wind = !stream.WindModels.IsEmpty;
         var session = PropMipTailPreview || wind ? null : _session;
         if (!TryAcquirePipeline(session, _device, D3D12DeviceSession.AtlasPipelineSet.PropShadow,
             ref _propShadowRoot, ref _propShadowPipeline))
@@ -256,7 +256,7 @@ internal sealed unsafe partial class GpuDevice
                 bound = pipeline;
             }
             // The far mesh of a blended model takes the other end of the pattern, so both meshes fill the map together.
-            var complements = BitConverter.SingleToUInt32Bits((group & 1) != 0 && (state.BlendedCasters >> group / 2 & 1) != 0 ? 1f : 0f);
+            var complements = BitConverter.SingleToUInt32Bits((group & 1) != 0 && state.BlendedCasters.Contains(group / 2) ? 1f : 0f);
             commands->SetGraphicsRoot32BitConstant(0, complements, 17);
             if (asset.AlphaMaskRequired)
                 BindPropShadowMask(commands, asset.Model.Material, group);

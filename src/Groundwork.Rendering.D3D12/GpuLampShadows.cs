@@ -77,7 +77,7 @@ internal sealed unsafe partial class GpuDevice
 
     private bool IsFading(in PropShadowState state, in RenderLampShadow shadow, PropPoint origin, PropPoint eye)
     {
-        if (state.FadingCasters == 0 || !_propFadeRunning)
+        if (state.FadingCasters.IsEmpty || !_propFadeRunning)
             return false;
         lock (state.Stream!.Gate)
             return state.Stream.Admission.HasFadingShadowCaster(eye, origin, ColumnOf(shadow), state.FadingCasters, _propFadeProgress);

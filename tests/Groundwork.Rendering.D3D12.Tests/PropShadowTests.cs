@@ -185,7 +185,7 @@ public sealed partial class PresentationSmokeTests
     {
         var mesh = RenderMesh.Create([new(-1, -1, 0), new(1, -1, 0), new(1, 1, 0)], [0, 1, 2]);
         var asset = new D3D12PropAsset(new(1, 1, 2, 40, 20, 24), mesh, mesh) { CastsShadow = true };
-        Assert.AreEqual(1UL, new D3D12PropCells(new(1, 1, 1, 1, 2), 1, 42, 1, [asset]).ShadowCasters);
+        Assert.AreEqual(PropModelSet.Of(0), new D3D12PropCells(new(1, 1, 1, 1, 2), 1, 42, 1, [asset]).ShadowCasters);
         Assert.ThrowsExactly<ArgumentException>(() => new D3D12PropCells(new(1, 1, 1, 1, 2), 1, 42, 1, [asset with { Transparent = true }]));
     }
 

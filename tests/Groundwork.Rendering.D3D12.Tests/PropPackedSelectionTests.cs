@@ -389,18 +389,18 @@ public sealed partial class PropPackedSelectionTests
     }
 
     [TestMethod]
-    public void TheLastOfSixtyFourModelsIsSelectedClassifiedAndCastsShadow()
+    public void TheLastModelOfAFullStreamIsSelectedClassifiedAndCastsShadow()
     {
         const int last = PropCellAdmission.MaximumModels - 1;
         var mesh = RenderMesh.Create([Vector3.Zero, Vector3.UnitX, Vector3.UnitY], [0, 1, 2]);
         var assets = Enumerable.Range(0, last + 2).Select(i => new D3D12PropAsset(new((uint)i + 1, 1, 1, 40, 6, 8), mesh, mesh) { CastsShadow = i == last }).ToArray();
-        PropCellLimits limits = new(1, 1, 64, 64, 2 * PropCellAdmission.MaximumModels);
+        PropCellLimits limits = new(1, 1, last + 1, last + 1, 2 * PropCellAdmission.MaximumModels);
         foreach (var transparent in new[] { false, true })
         {
             // The first asset decides, so the last one keeps its bit in both cases.
             assets[0] = assets[0] with { Transparent = transparent };
-            var stream = new D3D12PropCells(limits, 64, 42, 1, assets.AsSpan(0, last + 1), packedSelection: true);
-            Assert.AreEqual(1UL << last, stream.ShadowCasters);
+            var stream = new D3D12PropCells(limits, last + 1, 42, 1, assets.AsSpan(0, last + 1), packedSelection: true);
+            Assert.AreEqual(PropModelSet.Of(last), stream.ShadowCasters);
             var owner = stream.Admission;
             PropCellKey key = new(0, 0, 0);
             owner.Publish(new(Guid.Parse("11111111-1111-1111-1111-111111111111"), 1, 1, 1), [key]);
@@ -417,18 +417,80 @@ public sealed partial class PropPackedSelectionTests
 
             Assert.AreEqual(!transparent, owner.TryGetOpticalOpaqueBounds(default, 1, out _));
             var selection = new PropShadowSelection(last + 1);
-            owner.SelectShadowCasters(default, default, new(Vector3.UnitX, Vector3.UnitY, 0, 0, 10), stream.ShadowCasters, 0,
+            owner.SelectShadowCasters(default, default, new(Vector3.UnitX, Vector3.UnitY, 0, 0, 10), stream.ShadowCasters, default,
                 [Enumerable.Range(0, last + 1).ToArray()], [], 0, selection);
             Assert.AreEqual(1, selection.Count);
             selection.Write(new PropFrameReference[1]);
             Assert.AreEqual(1, selection.Counts[2 * last + 1]);
         }
 
-        Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => new D3D12PropCells(limits, 64, 42, 1, assets));
-        Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => new D3D12PropCells(limits with { Groups = limits.Groups + 2 }, 64, 42, 1, assets));
+        Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => new D3D12PropCells(limits, last + 1, 42, 1, assets));
+        Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => new D3D12PropCells(limits with { Groups = limits.Groups + 2 }, last + 1, 42, 1, assets));
         Assert.ThrowsExactly<ArgumentOutOfRangeException>(() =>
             new PropCellAdmission(limits with { Groups = limits.Groups + 1 }, 42, 1, [assets[0].Model]));
-        Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => new PropCellAdmission(limits, 42, 1, [assets[0].Model], 2UL));
+        Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => new PropCellAdmission(limits, 42, 1, [assets[0].Model], new(2, 0)));
+    }
+
+    [TestMethod]
+    public void ModelSetsKeepEveryModelApart()
+    {
+        Assert.IsTrue(PropModelSet.First(0).IsEmpty);
+        for (var model = 0; model < PropModelSet.Capacity; model++)
+        {
+            var (below, one) = (PropModelSet.First(model), PropModelSet.Of(model));
+            for (var other = 0; other < PropModelSet.Capacity; other++)
+                Assert.AreEqual((other < model, other == model), (below.Contains(other), one.Contains(other)));
+            Assert.IsFalse(below.Intersects(one) || one.IsWithin(below) || one.IsEmpty);
+            Assert.AreEqual(PropModelSet.First(model + 1), below.With(model));
+            Assert.AreEqual(below, below.With(model).Without(model));
+            Assert.IsTrue(below.IsWithin(below.With(model)) && one.Intersects(below.With(model)));
+            Assert.AreEqual(one, one & PropModelSet.First(model + 1));
+        }
+        Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => PropModelSet.First(PropModelSet.Capacity + 1));
+        Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => PropModelSet.First(-1));
+    }
+
+    [TestMethod]
+    [DataRow(false)]
+    [DataRow(true)]
+    public void AModelInTheSecondWordBlendsFadesSwaysAndCastsLikeItsTwinInTheFirst(bool table)
+    {
+        // Both models stand at the same place between their mesh distances. They differ by 64, so a lost upper word mixes them up.
+        const int first = 5, second = first + 64;
+        var models = Enumerable.Range(0, PropCellAdmission.MaximumModels).Select(i => new PropModel((uint)i + 1, 1, 1, 60, 10, 20)).ToArray();
+        foreach (var chosen in new[] { first, second })
+        {
+            var set = PropModelSet.Of(chosen);
+            var owner = new PropCellAdmission(new(1, 1, 8, 8, 2 * models.Length), 42, 1, models);
+            owner.EnablePackedSelection();
+            owner.EnableMeshBlend();
+            if (table) owner.EnableShadowTable(PropModelSet.First(models.Length));
+            owner.Publish(new(Guid.NewGuid(), 1, 1, 1), [default]);
+            Assert.AreEqual(PropCellResult.Accepted, owner.TryInstall(Stage(owner, default, default,
+                [new(0, first, new(0, 0, 15), Quaternion.Identity, 1, 0), new(1, second, new(0, 0, 15), Quaternion.Identity, 1, 0)])));
+            owner.BeginFrame();
+            Assert.AreEqual(3, owner.SelectFramePacked(default, Box, null, out _, set));
+            Assert.AreEqual(set, owner.BlendedModels);
+            Assert.AreEqual(1, owner.SelectedGroupCounts[2 * chosen]);
+            Assert.AreEqual(1, owner.SelectedGroupCounts[2 * chosen + 1]);
+            owner.CommitFrame();
+
+            PropShadowColumn column = new(Vector3.UnitX, Vector3.UnitY, 0, 0, 10);
+            Assert.IsTrue(owner.HasFadingShadowCaster(default, default, column, set, [.5f]));
+            Assert.IsFalse(owner.HasFadingShadowCaster(default, default, column, PropModelSet.Of(chosen + 1), [.5f]));
+            Assert.AreEqual(45, owner.ShadowEyeSlack(default, default, column, set, default, 0, 0), 1e-5);
+            Assert.IsFalse(owner.HasSwayingShadowCaster(default, default, column, set), "It stands beyond its near distance.");
+            Assert.IsTrue(owner.HasSwayingShadowCaster(new(0, 0, 10), default, column, set));
+            Assert.IsFalse(owner.HasSwayingShadowCaster(new(0, 0, 10), default, column, PropModelSet.Of(chosen + 1)));
+
+            var selection = new PropShadowSelection(models.Length);
+            var written = new PropFrameReference[4];
+            owner.SelectShadowCasters(default, default, column, set, set, [[7, 8]], [.5f], 0, selection, set);
+            Assert.AreEqual(2, selection.Count, "Only the chosen model casts, with both meshes.");
+            selection.Write(written);
+            Assert.IsTrue(selection.Counts[2 * chosen] == 1 && selection.Counts[2 * chosen + 1] == 1 && selection.Fading[2 * chosen]);
+            Assert.AreEqual(chosen == first ? 7u : 8u, written[0].Payload & PropShadowSelection.MaximumPayload);
+        }
     }
 
     // Measures selection, reference build and change scan together. Every frame of the "rebase" case changes

@@ -183,16 +183,16 @@ internal sealed class PropShadowSelection
 public sealed partial class PropCellAdmission
 {
     /// <summary>Select the installed props that can cast into the column.</summary>
-    /// <remarks>Bit i of casters admits model i, bit i of fading lets it fade and bit i of blended lets it cast with both
-    /// meshes between its distances. Progress has one time fade value per cell slot.
+    /// <remarks>Models of casters are admitted, those of fading may fade and those of blended cast with both meshes
+    /// between their distances. Progress has one time fade value per cell slot.
     /// The caller holds the stream gate.</remarks>
-    internal void SelectShadowCasters(PropPoint eye, PropPoint renderOrigin, in PropShadowColumn column, ulong casters, ulong fading,
-        ReadOnlySpan<int[]?> payloadBySlot, ReadOnlySpan<float> progress, double distanceFraction, PropShadowSelection selection, ulong blended = 0)
+    internal void SelectShadowCasters(PropPoint eye, PropPoint renderOrigin, in PropShadowColumn column, in PropModelSet casters, in PropModelSet fading,
+        ReadOnlySpan<int[]?> payloadBySlot, ReadOnlySpan<float> progress, double distanceFraction, PropShadowSelection selection, in PropModelSet blended = default)
     {
         selection.Reset();
         Span<double> begin = stackalloc double[_models.Length], end = stackalloc double[_models.Length];
         for (var model = 0; model < _models.Length; model++)
-            (begin[model], end[model]) = distanceFraction > 0 && (fading >> model & 1) != 0
+            (begin[model], end[model]) = distanceFraction > 0 && fading.Contains(model)
                 ? ModelFadeDistances(model, distanceFraction) : (double.MaxValue, double.MaxValue);
         if (_shadowTable is { } table)
         {
@@ -211,9 +211,9 @@ public sealed partial class PropCellAdmission
             {
                 ref readonly var instance = ref instances[i];
                 var model = instance.Model;
-                if ((casters >> model & 1) == 0)
+                if (!casters.Contains(model))
                     continue;
-                var time = (fading >> model & 1) != 0 ? progress[slot] : 1f;
+                var time = fading.Contains(model) ? progress[slot] : 1f;
                 var t = instance.Data.Translation;
                 var reach = (float)column.Radius + ShadowReach(instance.Data.Scale, _models[model]);
                 if (MathF.Abs((float)cellX + (t.X * column.X.X + t.Y * column.X.Y + t.Z * column.X.Z)) > reach ||
@@ -228,7 +228,7 @@ public sealed partial class PropCellAdmission
                     continue;
                 float nearX = (float)center.X + t.X, nearY = (float)center.Y + t.Y, nearZ = (float)center.Z + t.Z;
                 var ringDistance = MathF.Sqrt(nearX * nearX + nearY * nearY + nearZ * nearZ);
-                if ((blended >> model & 1) != 0)
+                if (blended.Contains(model))
                     AddBlendedCaster(model, Math.Sqrt(squared), hidden, ringDistance, (uint)payload[i], selection);
                 else
                     selection.AddToCell(ringDistance, model * 2 + (cell.Near[i] ? 0 : 1),
@@ -261,7 +261,7 @@ public sealed partial class PropCellAdmission
     private static float ShadowReach(float scale, in PropModel model) => (float)((double)scale * model.Radius * 1.0001 + 1e-3);
 
     /// <summary>Whether a cell that is still fading in can cast into the column. The caller holds the stream gate.</summary>
-    internal bool HasFadingShadowCaster(PropPoint eye, PropPoint renderOrigin, in PropShadowColumn column, ulong fading,
+    internal bool HasFadingShadowCaster(PropPoint eye, PropPoint renderOrigin, in PropShadowColumn column, in PropModelSet fading,
         ReadOnlySpan<float> progress)
     {
         for (var slot = 0; slot < _cells.Length; slot++)
@@ -270,7 +270,7 @@ public sealed partial class PropCellAdmission
                 !ReachesColumn(cell, eye, renderOrigin, column, out _, out _, out _, out _))
                 continue;
             foreach (ref readonly var instance in cell.Instances.AsSpan())
-                if ((fading >> instance.Model & 1) != 0)
+                if (fading.Contains(instance.Model))
                     return true;
         }
         return false;
@@ -278,7 +278,7 @@ public sealed partial class PropCellAdmission
 
     /// <summary>Whether a plant that the wind moves can cast into the column. Plants beyond NearEnter stand still.
     /// The caller holds the stream gate.</summary>
-    internal bool HasSwayingShadowCaster(PropPoint eye, PropPoint renderOrigin, in PropShadowColumn column, ulong swaying)
+    internal bool HasSwayingShadowCaster(PropPoint eye, PropPoint renderOrigin, in PropShadowColumn column, in PropModelSet swaying)
     {
         foreach (var slot in _cells)
         {
@@ -287,7 +287,7 @@ public sealed partial class PropCellAdmission
                 continue;
             foreach (ref readonly var instance in cell.Instances.AsSpan())
             {
-                if ((swaying >> instance.Model & 1) == 0)
+                if (!swaying.Contains(instance.Model))
                     continue;
                 var t = instance.Data.Translation;
                 // The margin covers the rounding of the same distance in the shader.
@@ -302,7 +302,7 @@ public sealed partial class PropCellAdmission
     /// <summary>How far the eye can move before a map of this column needs other casters or another part of a fade.
     /// Inside a fade the map may lag behind by <paramref name="step"/> metres.</summary>
     /// <remarks>The caller holds the stream gate. A change between the two meshes raises the resident revision, and blended models have an eye of their own.</remarks>
-    internal double ShadowEyeSlack(PropPoint eye, PropPoint renderOrigin, in PropShadowColumn column, ulong casters, ulong fading,
+    internal double ShadowEyeSlack(PropPoint eye, PropPoint renderOrigin, in PropShadowColumn column, in PropModelSet casters, in PropModelSet fading,
         double distanceFraction, double step)
     {
         var slack = double.MaxValue;
@@ -320,7 +320,7 @@ public sealed partial class PropCellAdmission
             {
                 ref readonly var instance = ref cell.Instances[i];
                 var index = instance.Model;
-                if ((casters >> index & 1) == 0)
+                if (!casters.Contains(index))
                     continue;
                 ref readonly var model = ref _models[index];
                 var t = instance.Data.Translation;
@@ -328,7 +328,7 @@ public sealed partial class PropCellAdmission
                 if (MathF.Abs((float)cellX + Vector3.Dot(t, column.X)) > reach || MathF.Abs((float)cellY + Vector3.Dot(t, column.Y)) > reach)
                     continue;
                 var distance = Math.Sqrt(new PropPoint(center.X + t.X, center.Y + t.Y, center.Z + t.Z).LengthSquared);
-                var (begin, end) = distanceFraction > 0 && (fading >> index & 1) != 0
+                var (begin, end) = distanceFraction > 0 && fading.Contains(index)
                     ? ModelFadeDistances(index, distanceFraction) : (double.MaxValue, double.MaxValue);
                 slack = Math.Min(slack, end == double.MaxValue ? Math.Abs(distance - model.Range)
                     : Math.Max(distance < begin ? begin - distance : distance - end, step));

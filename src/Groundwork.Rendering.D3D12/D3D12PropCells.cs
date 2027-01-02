@@ -72,11 +72,11 @@ public sealed partial class D3D12PropCells
     internal readonly bool HasTransparentAssets;
     internal readonly bool HasMaterialAssets;
     internal readonly bool HasSurfaceAssets;
-    internal readonly ulong WindModels; // One bit per asset.
+    internal readonly PropModelSet WindModels;
     internal readonly bool HasLeafAssets;
-    internal readonly ulong ShadowCasters; // One bit per asset.
+    internal readonly PropModelSet ShadowCasters;
     internal readonly bool HasMaskedShadowCasters;
-    internal readonly ulong MeshBlends; // One bit per asset.
+    internal readonly PropModelSet MeshBlends;
     internal readonly StagedCell[] Ready;
     private int _nextReady;
     internal readonly PropCellLimits Limits;
@@ -136,12 +136,12 @@ public sealed partial class D3D12PropCells
         assets = copiedAssets;
         var models = new PropModel[assets.Length];
         Span<PropOpticalModelBounds> opticalModelBounds = stackalloc PropOpticalModelBounds[assets.Length];
-        ulong opticalOpaqueModelMask = 0;
+        var opticalOpaqueModels = default(PropModelSet);
         long meshBytes = 0;
         for (var i = 0; i < assets.Length; i++)
         {
             var asset = assets[i];
-            if (!asset.Transparent) opticalOpaqueModelMask |= 1UL << i;
+            if (!asset.Transparent) opticalOpaqueModels = opticalOpaqueModels.With(i);
             if (asset.Near is null || asset.Far is null)
                 throw new ArgumentException("Both prop LOD meshes are required.", nameof(assets));
             if (asset.CastsShadow && asset.Transparent)
@@ -162,7 +162,7 @@ public sealed partial class D3D12PropCells
             {
                 if (asset.Transparent || hasAttributes && !asset.NamesTexture || !ReferenceEquals(wind.Mesh, asset.Near) || !asset.Near.PackedNormals.IsEmpty)
                     throw new ArgumentException("Wind weights must belong to the near mesh of an opaque prop without a material.", nameof(assets));
-                WindModels |= 1UL << i;
+                WindModels = WindModels.With(i);
             }
             for (var lod = 0; lod < 2; lod++)
             {
@@ -198,7 +198,7 @@ public sealed partial class D3D12PropCells
         for (var i = 0; i < copiedAssets.Length; i++)
             if (copiedAssets[i].CastsShadow)
             {
-                ShadowCasters |= 1UL << i;
+                ShadowCasters = ShadowCasters.With(i);
                 HasMaskedShadowCasters |= copiedAssets[i].AlphaMaskRequired;
             }
 
@@ -217,12 +217,12 @@ public sealed partial class D3D12PropCells
         packedSelection &= cpuBytes + packedBytes <= MaximumGpuBytes;
         if (packedSelection) cpuBytes += packedBytes;
         // Without the table the casters are found instance by instance, which takes longer and gives the same shadows.
-        var shadowTable = ShadowCasters != 0 && cpuBytes + PropCellAdmission.ShadowTableUpperBoundBytes(limits) <= MaximumGpuBytes;
+        var shadowTable = !ShadowCasters.IsEmpty && cpuBytes + PropCellAdmission.ShadowTableUpperBoundBytes(limits) <= MaximumGpuBytes;
         var payloadBytes = (limits.Cells + 1L) * instancesPerCell * PropInstanceData.ByteSize;
         if (meshBytes + payloadBytes + 16L * limits.ResidentInstances + 128 * 1024 > MaximumGpuBytes)
             throw new ArgumentOutOfRangeException(nameof(limits));
         GeometryBytes = (int)meshBytes;
-        Admission = new(limits, seed, recipe, models, opticalOpaqueModelMask, opticalModelBounds);
+        Admission = new(limits, seed, recipe, models, opticalOpaqueModels, opticalModelBounds);
         if (packedSelection) Admission.EnablePackedSelection();
         if (fade.IsEnabled) Admission.EnableFade();
         if (packedSelection && blends) Admission.EnableMeshBlend(); // The per-instance selection changes meshes at once.
@@ -236,7 +236,7 @@ public sealed partial class D3D12PropCells
         HasSurfaceAssets = Assets.Any(static asset => asset.NamesTexture);
         HasLeafAssets = Assets.Any(static asset => asset.LeafSurface is not null);
         for (var i = 0; i < Assets.Length; i++)
-            if (Assets[i].BlendsMeshes && packedSelection) MeshBlends |= 1UL << i;
+            if (Assets[i].BlendsMeshes && packedSelection) MeshBlends = MeshBlends.With(i);
         Ready = new StagedCell[limits.PendingCells];
     }
 

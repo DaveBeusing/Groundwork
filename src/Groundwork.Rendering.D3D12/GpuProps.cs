@@ -673,7 +673,7 @@ internal sealed unsafe partial class GpuDevice
         _propWrittenReferenceStamp = 0;
         _propNativeBytes = (long)(dataBytes + geometryBytes);
         _propMeshes = new PackedMesh[stream.Assets.Length * 2];
-        _propWindViews = stream.WindModels != 0 ? new D3D12_VERTEX_BUFFER_VIEW[stream.Assets.Length] : null;
+        _propWindViews = !stream.WindModels.IsEmpty ? new D3D12_VERTEX_BUFFER_VIEW[stream.Assets.Length] : null;
         _propAttributeViews = stream.HasMaterialAssets || stream.HasSurfaceAssets ? new D3D12_VERTEX_BUFFER_VIEW[_propMeshes.Length] : null;
         _visibleProps = new VisibleProp[stream.Limits.ResidentInstances];
         _propResidentPayloads = new int[stream.Limits.Cells][];

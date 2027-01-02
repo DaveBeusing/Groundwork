@@ -73,7 +73,7 @@ public sealed class PropOpticalModelBoundsTests
     public void MissingBoundsAndInvalidContextRetainOriginalRefusal()
     {
         PropModel[] models = [new(1, 1, 2, 40, 10, 15)];
-        var classified = new PropCellAdmission(new(1, 1, 2, 2, 2), 42, 1, models, 1);
+        var classified = new PropCellAdmission(new(1, 1, 2, 2, 2), 42, 1, models, new(1, 0));
         classified.Publish(Publication, [default(PropCellKey)]);
         Assert.AreEqual(PropCellResult.Accepted, classified.TryRequest(default, 1, out var request));
         Assert.AreEqual(PropCellResult.Accepted, classified.TryStage(request, default, [Placement(1)]));
@@ -92,7 +92,7 @@ public sealed class PropOpticalModelBoundsTests
     {
         // Without the packed selection columns, which the plain admission does not have either.
         var stream = Create([new(new(1, 1, 2, 40, 10, 15), SmallMesh(), SmallMesh())], packedSelection: false);
-        var legacy = new PropCellAdmission(new(1, 1, 2, 2, 2), 42, 1, [new(1, 1, 2, 40, 10, 15)], 1);
+        var legacy = new PropCellAdmission(new(1, 1, 2, 2, 2), 42, 1, [new(1, 1, 2, 40, 10, 15)], new(1, 0));
         var payload = Unsafe.SizeOf<PropOpticalModelBounds>();
         Assert.AreEqual(28, payload, "Retained value layout change requires an explicit accounting review.");
         Assert.IsFalse(RuntimeHelpers.IsReferenceOrContainsReferences<PropOpticalModelBounds>());

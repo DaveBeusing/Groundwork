@@ -205,11 +205,11 @@ public sealed partial class PropMaterialPlanTests
     {
         double near = Tree.NearEnter;
         var owner = Owner([new(0, 0, 0)], [Place(0, 0, 0, 0)]);
-        Assert.IsTrue(owner.HasSwayingShadowCaster(default, default, Column, 1));
-        Assert.IsTrue(owner.HasSwayingShadowCaster(new(0, near - .1, 0), default, Column, 1));
-        Assert.IsFalse(owner.HasSwayingShadowCaster(new(0, near + .1, 0), default, Column, 1), "Plants beyond NearEnter stand still.");
-        Assert.IsFalse(owner.HasSwayingShadowCaster(default, default, Column, 2), "The other model is not here.");
-        Assert.IsFalse(owner.HasSwayingShadowCaster(default, default, Column with { CenterX = 40 }, 1), "The light of this map does not reach the plant.");
+        Assert.IsTrue(owner.HasSwayingShadowCaster(default, default, Column, new(1, 0)));
+        Assert.IsTrue(owner.HasSwayingShadowCaster(new(0, near - .1, 0), default, Column, new(1, 0)));
+        Assert.IsFalse(owner.HasSwayingShadowCaster(new(0, near + .1, 0), default, Column, new(1, 0)), "Plants beyond NearEnter stand still.");
+        Assert.IsFalse(owner.HasSwayingShadowCaster(default, default, Column, new(2, 0)), "The other model is not here.");
+        Assert.IsFalse(owner.HasSwayingShadowCaster(default, default, Column with { CenterX = 40 }, new(1, 0)), "The light of this map does not reach the plant.");
     }
 
     [TestMethod]
@@ -249,9 +249,9 @@ public sealed partial class PropMaterialPlanTests
         var asset = new D3D12PropAsset(new(1, 1, rest, 90, 40, 50), WindTree.Mesh, WindTree.Mesh);
         Assert.IsGreaterThan(rest + .1f, radius);
         var still = Cells(asset);
-        Assert.AreEqual((rest, 0UL), (still.Assets[0].Model.Radius, still.WindModels));
+        Assert.AreEqual((rest, default(PropModelSet)), (still.Assets[0].Model.Radius, still.WindModels));
         var moving = Cells(asset with { NearWind = WindTree.Weights });
-        Assert.AreEqual((radius, 1UL), (moving.Assets[0].Model.Radius, moving.WindModels));
+        Assert.AreEqual((radius, PropModelSet.Of(0)), (moving.Assets[0].Model.Radius, moving.WindModels));
         Assert.AreEqual(WindTree.Mesh.Positions.Length * 16, moving.GeometryBytes - still.GeometryBytes);
         Assert.AreEqual(9, Cells(asset with { Model = asset.Model with { Radius = 9 }, NearWind = WindTree.Weights }).Assets[0].Model.Radius);
 
@@ -262,8 +262,8 @@ public sealed partial class PropMaterialPlanTests
         var attributes = WindTree.Attributes();
         var material = asset with { NearAttributes = attributes, FarAttributes = attributes, NearWind = WindTree.Weights };
         Assert.ThrowsExactly<ArgumentException>(() => Cells(material));
-        Assert.AreEqual(1UL, Cells(material with { LeafSurface = 7 }).WindModels);
-        Assert.AreEqual(1UL, Cells(material with { Surface = 6 }).WindModels);
+        Assert.AreEqual(PropModelSet.Of(0), Cells(material with { LeafSurface = 7 }).WindModels);
+        Assert.AreEqual(PropModelSet.Of(0), Cells(material with { Surface = 6 }).WindModels);
 
         static D3D12PropCells Cells(D3D12PropAsset asset) => new(new(1, 1, 1, 1, 2), 1, 42, 1, [asset]);
     }
