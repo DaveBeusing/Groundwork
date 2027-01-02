@@ -191,6 +191,7 @@ VertexOutput VSTerrainAppearance(float3 position : POSITION, float4 color : COLO
 #define LAMP_BRDF
 #endif
 #include "Lamps.hlsli"
+#include "PlanetLight.hlsli"
 #if !defined(NO_GROUND_SNOW)
 #include "SnowGround.hlsli"
 #else
@@ -319,15 +320,16 @@ float4 Shade(VertexOutput input, float visibility, float4 albedo)
         {
             // Only untextured props set this lane to three or more. Their meshes have no normals, so the drawn triangle gives one.
             // It always faces the eye, because thin leaves need both sides.
+            float3 facet = size > 0 ? plane * rsqrt(size) : 0;
+#if defined(PROP_SURFACE)
+            if (magnitude > 0)
+                facet = input.Normal;
+#endif
+            float3 planet = PlanetLight(facet);
             [branch] if (route > 4)
             {
                 // Opaque props that take light from sky and ground set the lane to seven. Their opacity marks leaves.
-                float3 normal = size > 0 ? plane * rsqrt(size) : 0;
-#if defined(PROP_SURFACE)
-                if (magnitude > 0)
-                    normal = input.Normal;
-#endif
-                color.rgb *= PropSkyLight(normal, 1 - color.a, toLight, direct * visibility, range > 0);
+                color.rgb *= planet + PropSkyLight(facet, 1 - color.a, toLight, direct * visibility, range > 0);
                 color.a = 1;
             }
             else
@@ -340,7 +342,7 @@ float4 Shade(VertexOutput input, float visibility, float4 albedo)
                     color.a = 1;
                 }
 #endif
-                color.rgb *= SunAmbient.rgb + direct * (light * visibility);
+                color.rgb *= SunAmbient.rgb + planet + direct * (light * visibility);
             }
         }
 #endif
