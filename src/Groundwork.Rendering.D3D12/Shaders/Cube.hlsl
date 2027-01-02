@@ -1047,7 +1047,8 @@ struct PropSurfaceVertex
     float3 Normal : NORMAL;
     // Repeats of the texture.
     float2 Uv : TEXCOORD1;
-    // Direction of the first coordinate. The fourth lane holds the number of the texture plus one, with the sign of the second direction.
+    // Direction of the first coordinate. The fourth lane holds the number of the texture plus one, and 16 times the same for
+    // leaves, with the sign of the second direction. Zero names none.
     float4 Tangent : TANGENT;
     float ViewDepth : TEXCOORD2;
 };
@@ -1055,7 +1056,19 @@ struct PropSurfaceVertex
 #include "PropFade.hlsli"
 #endif
 
-// Rock and bark on props. The color of the vertex stays, as on terrain. Opacity marks leaves, which keep the plane of their triangle.
+// Tilts the normal and changes the lightness by one texture.
+void ApplyPropTexture(uint kind, float4 texel, float strength, float3 surface, float4 tangent, inout VertexOutput output)
+{
+    float3 value = GroundSigned(texel.rgb) - GroundMean[kind].xyz;
+    float2 slope = value.xy * (GroundTone[kind].w * strength);
+    float3 second = cross(surface, tangent.xyz) * (tangent.w < 0 ? -1 : 1);
+    float3 gradient = tangent.xyz * slope.x + second * slope.y;
+    output.Normal = normalize(surface - gradient + surface * dot(gradient, surface));
+    output.Color.rgb *= max(0.1, 1 + value.z * strength * GroundTone[kind].rgb);
+}
+
+// Rock and bark on props. The color of the vertex stays, as on terrain. Opacity marks leaves. Without a texture of their own they
+// keep the plane of their triangle.
 float4 PSPropsSurface(PropSurfaceVertex input) : SV_Target
 {
 #if defined(PROP_FADE)
@@ -1069,23 +1082,31 @@ float4 PSPropsSurface(PropSurfaceVertex input) : SV_Target
     output.Local = input.Local;
     float2 across = ddx(input.Uv);
     float2 down = ddy(input.Uv);
+    uint numbers = (uint)(abs(input.Tangent.w) + 0.5);
+    float size = dot(input.Normal, input.Normal);
+#if defined(PROP_LEAVES)
+    [branch] if (numbers >= 16 && 255 * input.Color.a < 128.5)
+    {
+        uint leaf = min(numbers / 16, GroundTextures) - 1;
+        float4 texel = GroundLayers.SampleGrad(GroundSampler, float3(input.Uv, leaf), across, down);
+        clip(255 * texel.a - 127.5);
+        // The normals of a whole crown make its light soft. The plane of each small leaf would give noise.
+        if (size > 0)
+            ApplyPropTexture(leaf, texel, 1, input.Normal * rsqrt(size), input.Tangent, output);
+    }
+#endif
+    numbers &= 15;
     float visibility = 1;
 #if defined(PROP_SHADOWS)
     visibility = PropShadowVisibility(output);
 #endif
     // One half is 128 of 255 after rounding. It must give exactly zero, because any rest would select the normal of the corner below.
     float wood = saturate((255 * input.Color.a - 128.5) / 126.5);
-    float size = dot(input.Normal, input.Normal);
-    [branch] if (wood > 0 && size > 0)
+    [branch] if (wood > 0 && size > 0 && numbers > 0)
     {
         float3 surface = input.Normal * rsqrt(size);
-        uint kind = min((uint)(abs(input.Tangent.w) + 0.5), GroundTextures) - 1;
-        float3 texel = GroundSigned(GroundLayers.SampleGrad(GroundSampler, float3(input.Uv, kind), across, down).rgb) - GroundMean[kind].xyz;
-        float2 slope = texel.xy * (GroundTone[kind].w * wood);
-        float3 second = cross(surface, input.Tangent.xyz) * (input.Tangent.w < 0 ? -1 : 1);
-        float3 gradient = input.Tangent.xyz * slope.x + second * slope.y;
-        output.Normal = normalize(surface - gradient + surface * dot(gradient, surface));
-        output.Color.rgb *= max(0.1, 1 + texel.z * wood * GroundTone[kind].rgb);
+        uint kind = min(numbers, GroundTextures) - 1;
+        ApplyPropTexture(kind, GroundLayers.SampleGrad(GroundSampler, float3(input.Uv, kind), across, down), wood, surface, input.Tangent, output);
         // A tilted normal must not collect sunlight on a side that points away from the sun. The lamp at the eye sees no such side.
         if (SunDirection.w < 16)
             visibility *= lerp(1, saturate(8 * dot(surface, SunDirection.xyz)), wood);

@@ -395,11 +395,11 @@ internal sealed unsafe partial class GpuDevice
         bool skyAtlasPrefilter = false, bool skyExteriorPrefilter = false, bool skyAdaptiveRate = false,
         bool skyFineTile = false, ID3D12Device2* meshDevice = null, bool skyAdaptiveSingleDraw = false,
         bool fusedSky = false, bool flatFusedSky = false, bool skySunlit = false, bool terrainSingleAxis = false,
-        bool propMaterials = false, bool opticalComposite = false, bool volumeOpticalComposite = false, bool volumeCloudOpticalComposite = false, bool volumeForegroundOpticalComposite = false, bool reducedClouds = false, bool layeredClouds = false, bool temporalClouds = false, bool propFade = false, bool propWind = false, bool propSurface = false)
+        bool propMaterials = false, bool opticalComposite = false, bool volumeOpticalComposite = false, bool volumeCloudOpticalComposite = false, bool volumeForegroundOpticalComposite = false, bool reducedClouds = false, bool layeredClouds = false, bool temporalClouds = false, bool propFade = false, bool propWind = false, bool propSurface = false, bool propLeaves = false)
     {
         var preview = TwilightPreviewEnabledForTests;
         var filteredTerrain = terrainAppearance && TerrainMipTailPreview;
-        var vertexShader = meshDevice != null ? Array.Empty<byte>() : LoadShader(propMaterials || propSurface ? "PropsMaterial.vs.dxil" : flatFusedSky ? "Preview.TerrainFlatSky.vs.dxil" :
+        var vertexShader = meshDevice != null ? Array.Empty<byte>() : LoadShader(propSurface && propWind ? "PropsMaterialWind.vs.dxil" : propMaterials || propSurface ? "PropsMaterial.vs.dxil" : flatFusedSky ? "Preview.TerrainFlatSky.vs.dxil" :
             fusedSky ? terrainAppearance ? "Preview.TerrainAtlasAppearanceSky.vs.dxil" : "Preview.TerrainAtlasSky.vs.dxil" :
             terrainAppearance ? "TerrainAppearance.vs.dxil" : propWind ? "PropsWind.vs.dxil" : props ? "Props.vs.dxil" :
             depthOnly ? "ShadowDepth.vs.dxil" : sky ? skyFineTile ? "Preview.SkyFineTile.vs.dxil" :
@@ -434,7 +434,7 @@ internal sealed unsafe partial class GpuDevice
             pixelShaderName = $"Preview.Terrain{chart}{material}{lighting}Sky.ps.dxil";
         }
         if (propFade) pixelShaderName = propMaterials ? pixelShaderName.Replace(".ps.", "Fade.ps.", StringComparison.Ordinal) : shadow ? "PropsShadowedFade.ps.dxil" : "PropsFade.ps.dxil";
-        if (propSurface) pixelShaderName = $"PropsSurface{(shadow ? "Shadowed" : "")}{(propFade ? "Fade" : "")}.ps.dxil";
+        if (propSurface) pixelShaderName = $"Props{(propLeaves ? "Leaves" : "Surface")}{(shadow ? "Shadowed" : "")}{(propFade ? "Fade" : "")}.ps.dxil";
         if (opticalComposite) pixelShaderName = "Optical.ps.dxil";
         if (volumeOpticalComposite) pixelShaderName = "VolumeOptical.ps.dxil";
         if (volumeCloudOpticalComposite) pixelShaderName = "VolumeCloudOptical.ps.dxil";
@@ -452,7 +452,7 @@ internal sealed unsafe partial class GpuDevice
         fixed (byte* vs = vertexShader, ps = pixelShader, position = "POSITION\0"u8, color = "COLOR\0"u8,
             normal = "NORMAL\0"u8, texcoord = "TEXCOORD\0"u8, tangent = "TANGENT\0"u8, wind = "WIND\0"u8)
         {
-            D3D12_INPUT_ELEMENT_DESC* elements = stackalloc D3D12_INPUT_ELEMENT_DESC[5]
+            D3D12_INPUT_ELEMENT_DESC* elements = stackalloc D3D12_INPUT_ELEMENT_DESC[6]
             {
                 new()
                 {
@@ -465,6 +465,7 @@ internal sealed unsafe partial class GpuDevice
                     Format = DXGI_FORMAT.DXGI_FORMAT_R8G8B8A8_UNORM,
                     AlignedByteOffset = 3 * sizeof(float),
                 },
+                default,
                 default,
                 default,
                 default,
@@ -510,7 +511,7 @@ internal sealed unsafe partial class GpuDevice
                 };
             }
             if (propWind)
-                elements[2] = PropWindElement((sbyte*)wind);
+                elements[propSurface ? 5 : 2] = PropWindElement((sbyte*)wind);
             var description = new D3D12_GRAPHICS_PIPELINE_STATE_DESC
             {
                 pRootSignature = root,
@@ -519,7 +520,7 @@ internal sealed unsafe partial class GpuDevice
                 InputLayout = sky ? default : new D3D12_INPUT_LAYOUT_DESC
                 {
                     pInputElementDescs = elements,
-                    NumElements = terrainAppearance || propMaterials || propSurface ? 5u : depthOnly ? 1u : normals || propWind ? 3u : 2u,
+                    NumElements = propSurface && propWind ? 6u : terrainAppearance || propMaterials || propSurface ? 5u : depthOnly ? 1u : normals || propWind ? 3u : 2u,
                 },
                 SampleMask = uint.MaxValue,
                 RasterizerState = new D3D12_RASTERIZER_DESC

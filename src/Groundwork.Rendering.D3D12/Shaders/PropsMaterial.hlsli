@@ -1,6 +1,9 @@
 #include "DirectBrdf.hlsli"
 #include "PropPosition.hlsli"
 #include "CloudShadow.hlsli"
+#if defined(PROP_WIND)
+#include "PropWind.hlsli"
+#endif
 #define LAMP_BRDF
 #include "Lamps.hlsli"
 
@@ -84,7 +87,11 @@ float3 PropRotate(float3 value, float4 q)
     return value + q.w * crossTerm + cross(q.xyz, crossTerm);
 }
 PropMaterialVertex VSPropsMaterial(float3 position : POSITION, float4 color : COLOR,
-    float3 normal : NORMAL, float2 uv : TEXCOORD0, float4 tangent : TANGENT, uint instance : SV_InstanceID)
+    float3 normal : NORMAL, float2 uv : TEXCOORD0, float4 tangent : TANGENT,
+#if defined(PROP_WIND)
+    uint4 wind : WIND,
+#endif
+    uint instance : SV_InstanceID)
 {
     PropReference reference = PropReferences[instance];
     uint offset = reference.Payload * 32;
@@ -93,6 +100,10 @@ PropMaterialVertex VSPropsMaterial(float3 position : POSITION, float4 color : CO
     int4 packedRotation = int4((int)(rotation.x << 16) >> 16, (int)rotation.x >> 16,
         (int)(rotation.y << 16) >> 16, (int)rotation.y >> 16);
     precise float4 q = PropPositionQuaternion(packedRotation);
+#if defined(PROP_WIND)
+    // The normals stay as they are at rest, because the wind turns most parts only a little.
+    position = PropWindPosition(position, wind, translation, reference.CellOffset, q);
+#endif
     uint rgba = PropPayloads.Load(offset + 24);
     float4 tint = float4(rgba & 255, (rgba >> 8) & 255, (rgba >> 16) & 255, rgba >> 24) / 255;
     PropMaterialVertex output;

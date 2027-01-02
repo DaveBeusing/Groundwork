@@ -6,7 +6,7 @@ namespace Groundwork.Rendering.D3D12;
 
 internal sealed unsafe partial class GpuDevice
 {
-    private const int OpticalPipelineLimit = 32;
+    private const int OpticalPipelineLimit = 48;
     private readonly Dictionary<nint, nint> _opticalPipelinePeers = new(OpticalPipelineLimit);
     private readonly Dictionary<nint, nint> _opticalPipelineOriginals = new(OpticalPipelineLimit);
     private bool _recordingOptical;
@@ -127,10 +127,8 @@ internal sealed unsafe partial class GpuDevice
         SelectOpticalPipeline(ref _propFadePipeline, enabled);
         SelectOpticalPipeline(ref _propReceiverPipeline, enabled);
         SelectOpticalPipeline(ref _propReceiverFadePipeline, enabled);
-        SelectOpticalPipeline(ref _propSurfacePipeline, enabled);
-        SelectOpticalPipeline(ref _propSurfaceFadePipeline, enabled);
-        SelectOpticalPipeline(ref _propReceiverSurfacePipeline, enabled);
-        SelectOpticalPipeline(ref _propReceiverSurfaceFadePipeline, enabled);
+        for (var variant = 0; variant < _propSurfacePipelines.Length; variant++)
+            SelectOpticalPipeline(ref _propSurfacePipelines[variant], enabled);
         SelectOpticalPipeline(ref _propMaterialFadePipeline, enabled);
         SelectOpticalPipeline(ref _shadowColorPipeline, enabled);
         SelectOpticalPipeline(ref _shadowNormalPipeline, enabled);

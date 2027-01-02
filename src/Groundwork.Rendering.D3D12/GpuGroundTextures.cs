@@ -16,6 +16,8 @@ internal sealed unsafe partial class GpuDevice
     private ID3D12Resource* _groundLayers;
     private ID3D12Resource* _groundConstants;
     private int _groundTextureCount;
+    // One bit for each texture with an outline for leaves.
+    private uint _groundCutouts;
     internal nint GroundLayersForTests => (nint)_groundLayers;
 
     /// <summary>Uploads the set and waits for the copy. Runs once for each session, before its first frame.</summary>
@@ -24,6 +26,8 @@ internal sealed unsafe partial class GpuDevice
         if (set is null)
             return;
         _groundTextureCount = set.Textures.Length;
+        for (var index = 0; index < set.Textures.Length; index++)
+            if (set.Textures[index].Cutout) _groundCutouts |= 1u << index;
         // The session keeps one set for its life.
         if (_session?.RetainedGroundTextures is { } retained && retained != set)
             throw new InvalidOperationException("A device session shows one set of ground textures.");
@@ -157,14 +161,7 @@ internal sealed unsafe partial class GpuDevice
     // Both descriptors follow the snow constants of each block. Null views read as zero and keep the table complete.
     private void WriteGroundDescriptors(D3D12_CPU_DESCRIPTOR_HANDLE handle, uint increment)
     {
-        var view = new D3D12_SHADER_RESOURCE_VIEW_DESC
-        {
-            Format = DXGI_FORMAT.DXGI_FORMAT_R8G8B8A8_UNORM, Shader4ComponentMapping = 5768, // Identity component mapping.
-            ViewDimension = D3D12_SRV_DIMENSION.D3D12_SRV_DIMENSION_TEXTURE2DARRAY,
-        };
-        view.Texture2DArray.MipLevels = _groundLayers == null ? 1 : uint.MaxValue;
-        view.Texture2DArray.ArraySize = (uint)Math.Max(_groundTextureCount, 1);
-        _device->CreateShaderResourceView(_groundLayers, &view, handle);
+        WriteGroundLayers(handle);
         handle.ptr += increment;
         if (_groundConstants == null)
         {
@@ -178,6 +175,18 @@ internal sealed unsafe partial class GpuDevice
         _device->CreateConstantBufferView(&constants, handle);
         ObserveUse(_groundLayers);
         ObserveUse(_groundConstants);
+    }
+
+    private void WriteGroundLayers(D3D12_CPU_DESCRIPTOR_HANDLE handle)
+    {
+        var view = new D3D12_SHADER_RESOURCE_VIEW_DESC
+        {
+            Format = DXGI_FORMAT.DXGI_FORMAT_R8G8B8A8_UNORM, Shader4ComponentMapping = 5768, // Identity component mapping.
+            ViewDimension = D3D12_SRV_DIMENSION.D3D12_SRV_DIMENSION_TEXTURE2DARRAY,
+        };
+        view.Texture2DArray.MipLevels = _groundLayers == null ? 1 : uint.MaxValue;
+        view.Texture2DArray.ArraySize = (uint)Math.Max(_groundTextureCount, 1);
+        _device->CreateShaderResourceView(_groundLayers, &view, handle);
     }
 
     // Ground lies at a flat angle to the eye, where filters without a direction blur it.
