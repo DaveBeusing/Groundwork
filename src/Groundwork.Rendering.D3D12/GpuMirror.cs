@@ -16,7 +16,7 @@ internal sealed unsafe partial class GpuDevice
         // Wet ground writes its marks and then reads the depth, both finished textures and the marks.
         MirrorMarkWrite = MirrorColorWrites + MirrorLevels, MirrorGroundViews = MirrorMarkWrite + 1, MirrorViews = MirrorGroundViews + 4;
     // Behind the views of water in the heap of the scene color: both finished textures.
-    private const int WaterMirror = 4;
+    private const int WaterMirror = 6;
     private const D3D12_RESOURCE_STATES MirrorIdle = D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE;
     private ID3D12RootSignature* _mirrorRoot;
     private ID3D12PipelineState* _mirrorDepthPipeline;

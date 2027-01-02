@@ -242,7 +242,7 @@ internal static class GpuPassPlan
         Shadow(FarShadow, FarMap, far);
         if (shape.LampShadows != ShadowPassKind.Disabled)
         {
-            // The pass replaces single rows of the atlas. Terrain and props read no row that was never drawn.
+            // The pass replaces single rows of the atlas. Terrain, props and water read no row that was never drawn.
             resources.Add(Import(LampMaps, RenderResourceFormat.Depth32Float,
                 new(RenderExtentClass.FixedTexture, GpuDevice.LampShadowWidth, GpuDevice.LampShadowHeight),
                 RenderResourceUsage.DepthAttachment | RenderResourceUsage.ShaderRead, RenderResourceState.ShaderRead, initialized: true));
@@ -373,7 +373,10 @@ internal static class GpuPassPlan
                 // The surface counts as opaque from here, so sky, clouds, fog and rain end at it.
                 if (shape.Water)
                 {
-                    Add(Water, behind,
+                    ImmutableArray<RenderPassInput> waterInputs = behind;
+                    if (shape.LampShadows != ShadowPassKind.Disabled)
+                        waterInputs = waterInputs.Add(Input(LampMaps, RenderResourceState.ShaderRead));
+                    Add(Water, waterInputs,
                         [Output(drawColor, RenderResourceState.ColorAttachment, RenderLoadAction.Load)]);
                     Add(WaterDepth, [], [Output(Depth, RenderResourceState.DepthWrite, RenderLoadAction.Load)]);
                 }

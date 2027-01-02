@@ -102,9 +102,10 @@ Reference laptop, 1920x1080, fixed clock, one run on 2 January 2027 with `benchm
 | Part | Day | Night | Limit |
 | --- | --- | --- | --- |
 | Water: `clouds-reduced-water-mirror` minus `clouds-reduced-water-sun` | 0.165 ms | 0.161 ms | 0.40 ms |
-| Wet ground alone: `waterUs` of `layers-wet-mirror` | 0.351 ms | 0.356 ms | not set |
+| Wet ground alone: `waterUs` of `layers-wet-mirror` | 0.351 ms | 0.356 ms | 0.40 ms, provisional |
 
 ## Open
 
 - Ice shows no scene yet.
+- The limit for wet ground is the one of water for now. It still needs a decision.
 - The look in the game is not approved.

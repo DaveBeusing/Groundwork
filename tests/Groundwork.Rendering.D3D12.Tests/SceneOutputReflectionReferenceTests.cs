@@ -217,7 +217,7 @@ public sealed class SceneOutputReflectionReferenceTests
             Parallel.For(0, depth.Length, index =>
             {
                 var place = index / columns / scale * width + index % columns / scale;
-                var pixel = depth[index] < 1 ? null : WaterSurface.Above(sea, X(index), Y(index), 1, image);
+                var pixel = depth[index] < 1 ? null : WaterSurface.Above(sea, X(index), Y(index), 1, mirror: image);
                 var plain = depth[index] < 1 ? null : WaterSurface.Above(sea, X(index), Y(index), 1);
                 lock (result)
                 {

@@ -1,6 +1,6 @@
 # Local lamps
 
-Refs #624. `VolumeCamera.Lamps` and `RenderScene.Lamps` light terrain and props with many lamps at once. They are off by
+Refs #624. `VolumeCamera.Lamps` and `RenderScene.Lamps` light terrain, props and water with many lamps at once. They are off by
 default: a scene without lamps allocates nothing for them, records the same passes and constants, and keeps its pixels.
 The option is an unqualified preview. On the reference laptop at 1920x1080, 64 visible lamps add 0.23 ms to one terrain pass, and drawing the maps of four lamps again takes 0.07 ms over terrain without props.
 
@@ -32,6 +32,11 @@ scene.
 - Props without a material take the plane of the drawn triangle, which faces the eye, as in
   [prop-sunlight.md](prop-sunlight.md). They do not need `PropSunlight`.
 - Materials answer a lamp with the same reflection as the sun, so metal shines.
+- Water reflects a lamp like the sun, with the slopes and the roughness of its waves. Foam and ice scatter the light with
+  their own color. The open water between them scatters none, so a dark sea stays dark beside the reflection. The ground
+  below shallow water carries its light up through the water.
+- A lamp below the surface lights the ground, but not the surface. Seen from below, the surface shows no lamps.
+- [Reflections from the image](scene-reflection.md) replace only the sky in the water. The light of the lamps comes on top of them.
 - Fog lies over the light. Cloud shade does not touch it.
 
 ## Cells
@@ -74,7 +79,9 @@ Should the atlas not fit into memory, the lamps keep their light without shadows
 
 The buffer lies in the upload heap, with a part for each frame and scene. Its raw view has a fixed place in every block of
 ground descriptors. Terrain and props read it at `t2, space2` and the atlas at `t3, space2`. Without lamps the view is empty and reads as zero, and the
-shader skips the lamps after one load. Should the buffer not fit into memory, the scene is drawn without lamps.
+shader skips the lamps after one load.
+Water reads a part of the buffer that belongs to it alone, through a root descriptor, and finds the atlas behind its own textures. Without lamps it
+reads zeros behind its constants. Should the buffer not fit into memory, the scene is drawn without lamps.
 
 ## Proof
 
@@ -83,8 +90,10 @@ shader skips the lamps after one load. Should the buffer not fit into memory, th
 materials against the sun from the same side. `RenderLampShadowTests` holds the place on the atlas that the shader computes
 against the matrices that draw it. `LocalLampShadowTests` holds the shadow of terrain and props against rays, for every side
 of the lamp, and counts the maps that are drawn again.
+`LocalLampWaterTests` holds open water, lakes, ice and the simple sea against the same sum
+in every pixel, and the shadow on ice against rays. The rows `ground-water` and `ground-water-lamps` of `Measure-OpticalEffects.ps1`
+measure the lamps on water.
 
 ## Not done yet
 
-- Water does not read the lamps.
 - Wet ground weakens the light of a lamp like that of the sun, but lamps have no reflection in puddles.

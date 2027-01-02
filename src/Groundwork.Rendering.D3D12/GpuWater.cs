@@ -28,6 +28,9 @@ internal sealed unsafe partial class GpuDevice
     private readonly (int Slot, TerraFX.Interop.Windows.RECT Area)[] _waterDraws = new (int, TerraFX.Interop.Windows.RECT)[WaterSurfaces];
     private int _waterDrawCount;
 
+    // The block behind the constants of all frames stays zero.
+    private ulong WaterZeros => _waterConstants->GetGPUVirtualAddress() + (ulong)(_frames.Length * WaterSurfaces * WaterConstantStride);
+
     // The first frame with water creates what it needs, and the other kind of sea follows with its first frame. Frames
     // without water never reach this.
     private WaterView PrepareWater(in RenderFrame frame)
@@ -117,6 +120,7 @@ internal sealed unsafe partial class GpuDevice
         var water = scene.Water!.Value;
         _waterDrawCount = 0;
         WriteWaterCloudShadow(scene);
+        WriteWaterLamps(scene);
         // A camera in a lake sees the water of this lake alone.
         if (WaterSurface.FindFlooded(water) is >= 0 and var flooded)
         {
@@ -200,9 +204,10 @@ internal sealed unsafe partial class GpuDevice
             ObserveUse(_mirrorDepth);
             ObserveUse(_mirrorColor);
             depth.ptr += (WaterMirror - 1) * increment;
-            commands->SetGraphicsRootDescriptorTable(5, depth);
+            commands->SetGraphicsRootDescriptorTable(7, depth);
         }
         BindWaterCloudShadow(commands, 3);
+        BindWaterLamps(commands, 5);
         DrawWaterSurfaces(commands, target);
         RecordTransition(commands, _depth, D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE,
             D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_DEPTH_WRITE);
@@ -243,9 +248,10 @@ internal sealed unsafe partial class GpuDevice
         scene.ptr += OpticalFirstDescriptor * _device->GetDescriptorHandleIncrementSize(
             D3D12_DESCRIPTOR_HEAP_TYPE.D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
         commands->SetGraphicsRootDescriptorTable(2, scene);
-        // The copy reads neither cloud shadow nor reflection, but the tables of the water before it belong to another heap.
+        // The copy reads no shadow of clouds and lamps and no reflection, but the tables of the water before it belong to another heap.
         commands->SetGraphicsRootDescriptorTable(4, scene);
-        if (_recordingMirror) commands->SetGraphicsRootDescriptorTable(5, scene);
+        commands->SetGraphicsRootDescriptorTable(6, scene);
+        if (_recordingMirror) commands->SetGraphicsRootDescriptorTable(7, scene);
         commands->DrawInstanced(3, 1, 0, 0);
         commands->OMSetRenderTargets(0, null, false, null);
         RecordTransition(commands, _opticalColor, D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE,
@@ -333,7 +339,7 @@ internal sealed unsafe partial class GpuDevice
             // The depth of the scene, or for the copy the optical color and the depth.
             NumDescriptors = 2,
         };
-        D3D12_ROOT_PARAMETER* parameters = stackalloc D3D12_ROOT_PARAMETER[6];
+        D3D12_ROOT_PARAMETER* parameters = stackalloc D3D12_ROOT_PARAMETER[8];
         parameters[0] = new()
         {
             ParameterType = D3D12_ROOT_PARAMETER_TYPE.D3D12_ROOT_PARAMETER_TYPE_CBV,
@@ -366,11 +372,26 @@ internal sealed unsafe partial class GpuDevice
             DescriptorTable = new() { NumDescriptorRanges = 1, pDescriptorRanges = &cloudShadow },
             ShaderVisibility = D3D12_SHADER_VISIBILITY.D3D12_SHADER_VISIBILITY_PIXEL,
         };
+        var lampShadows = new D3D12_DESCRIPTOR_RANGE
+        {
+            RangeType = D3D12_DESCRIPTOR_RANGE_TYPE.D3D12_DESCRIPTOR_RANGE_TYPE_SRV, NumDescriptors = 1, BaseShaderRegister = 3, RegisterSpace = 2,
+        };
+        parameters[5] = new()
+        {
+            ParameterType = D3D12_ROOT_PARAMETER_TYPE.D3D12_ROOT_PARAMETER_TYPE_SRV, Descriptor = new() { ShaderRegister = 2, RegisterSpace = 2 },
+            ShaderVisibility = D3D12_SHADER_VISIBILITY.D3D12_SHADER_VISIBILITY_PIXEL,
+        };
+        parameters[6] = new()
+        {
+            ParameterType = D3D12_ROOT_PARAMETER_TYPE.D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE,
+            DescriptorTable = new() { NumDescriptorRanges = 1, pDescriptorRanges = &lampShadows },
+            ShaderVisibility = D3D12_SHADER_VISIBILITY.D3D12_SHADER_VISIBILITY_PIXEL,
+        };
         var mirror = new D3D12_DESCRIPTOR_RANGE
         {
             RangeType = D3D12_DESCRIPTOR_RANGE_TYPE.D3D12_DESCRIPTOR_RANGE_TYPE_SRV, NumDescriptors = 2, BaseShaderRegister = 2,
         };
-        parameters[5] = new()
+        parameters[7] = new()
         {
             ParameterType = D3D12_ROOT_PARAMETER_TYPE.D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE,
             DescriptorTable = new() { NumDescriptorRanges = 1, pDescriptorRanges = &mirror },
@@ -389,7 +410,7 @@ internal sealed unsafe partial class GpuDevice
         };
         var description = new D3D12_ROOT_SIGNATURE_DESC
         {
-            NumParameters = 6, pParameters = parameters, NumStaticSamplers = 1, pStaticSamplers = &sampler,
+            NumParameters = 8, pParameters = parameters, NumStaticSamplers = 1, pStaticSamplers = &sampler,
         };
         ID3DBlob* blob = null;
         ID3DBlob* error = null;

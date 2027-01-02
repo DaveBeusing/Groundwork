@@ -99,7 +99,7 @@ public readonly record struct VolumeCamera(VolumeViewIdentity View, PlanetVector
     public RenderCloudShadows? CloudShadows { get; init; }
 
     /// <summary>Lamps, fires and other lights near the camera, in metres from the origin of its local frame. They light
-    /// terrain and props, and cast no shadows yet. See <see cref="RenderScene.Lamps"/>.</summary>
+    /// terrain, props and water. See <see cref="RenderScene.Lamps"/>.</summary>
     public ImmutableArray<RenderLamp> Lamps { get; init; }
 
     /// <summary>Optional light of the planet on props, from <see cref="Optics.PlanetLighting"/>. Props with a material take it, and

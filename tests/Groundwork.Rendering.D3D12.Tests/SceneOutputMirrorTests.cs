@@ -32,14 +32,17 @@ public sealed partial class PresentationSmokeTests
     }
 
     [TestMethod]
-    [DataRow(0f, 320, 192)]
-    [DataRow(.4f, 320, 192)]
-    [DataRow(.4f, 323, 189)]
-    public void WarpSceneOutputWaterReflectsTheSceneLikeTheReference(float wind, int width, int height)
+    [DataRow(0f, 320, 192, false)]
+    [DataRow(.4f, 320, 192, false)]
+    [DataRow(.4f, 323, 189, false)]
+    [DataRow(.4f, 320, 192, true)]
+    public void WarpSceneOutputWaterReflectsTheSceneLikeTheReference(float wind, int width, int height, bool lamps)
     {
         var diagnostics = new ResourceDiagnostics();
         // The tint keeps the wall below the shoulder of the display curve, so its linear color can be read back.
-        var scene = SceneOutputScene() with { Sunlight = null, Tint = new(.5f, .3f, .2f, 1), Fog = null };
+        var scene = SceneOutputScene() with { Sunlight = null, Tint = new(.5f, .3f, .2f, 1), Fog = null,
+            // They end before the wall, so it keeps its color.
+            Lamps = lamps ? [new(new(-.8f, .2f, -2), new(.1f, .1f, .3f), 1.5f), new(new(.7f, 0, -1.6f), new(.05f, .15f, .1f), 1.5f)] : [] };
         var water = SceneWater(.4) with { Wind = wind };
         using var gpu = SceneOutputDevice(new(1, SmoothEdges: false), diagnostics);
         ulong sequence = 0;
@@ -51,6 +54,8 @@ public sealed partial class PresentationSmokeTests
         AssertSameImage(mirrored, Render(water with { Reflections = true }));
         AssertSameImage(sky, Render(water));
         AssertPass(false);
+        var unlit = lamps ? GpuDevice.RenderOffscreen(gpu, width, height,
+            new(++sequence, Vector4.UnitW, scene with { Water = water with { Reflections = true }, Lamps = [] })) : null;
         // A simple sea pays for no reflection.
         var simple = Render(water with { Simple = true });
         AssertSameImage(simple, Render(water with { Simple = true, Reflections = true }));
@@ -67,13 +72,20 @@ public sealed partial class PresentationSmokeTests
         }
         var image = new SceneReflectionImage(SceneReflection.Prepare(scene.VerticalFieldOfView, width, height, scene.NearPlane, scene.FarPlane), depth, color);
         var sea = WaterSurface.Prepare(water, scene.View, scene.VerticalFieldOfView, width, height, scene.NearPlane, scene.FarPlane, null, null);
-        int covered = 0, reflecting = 0, apart = 0;
+        RenderLampGrid? grid = null;
+        if (lamps)
+        {
+            grid = new();
+            grid.Build(scene.Lamps.AsSpan(), LampProjection(scene, bare), Vector3.Zero, width, height);
+            Assert.AreEqual(2, grid.Count);
+        }
+        int covered = 0, reflecting = 0, apart = 0, brighter = 0;
         var worst = 0f;
         for (var y = 0; y < height; y++)
         for (var x = 0; x < width; x++)
         {
             Assert.AreEqual(sky.DepthAt(x, y), mirrored.DepthAt(x, y));
-            if (WaterSurface.Above(sea, 2 * (x + .5f) / width - 1, 1 - 2 * (y + .5f) / height, depth[y * width + x], image) is not { } pixel)
+            if (WaterSurface.Above(sea, 2 * (x + .5f) / width - 1, 1 - 2 * (y + .5f) / height, depth[y * width + x], grid, image) is not { } pixel)
             {
                 Assert.IsFalse(Changed(bare, mirrored, x, y));
                 continue;
@@ -86,10 +98,12 @@ public sealed partial class PresentationSmokeTests
             worst = MathF.Max(worst, error);
             if (error > 4) apart++;
             if (Math.Abs(drawn[2] - sky.ColorAt(x, y)[2]) > 10) reflecting++;
+            if (unlit is not null && drawn[2] > unlit.ColorAt(x, y)[2] + 5) brighter++;
         }
-        Console.WriteLine($"MIRROR wind={wind} {width}x{height}: covered={covered}; reflecting={reflecting}; apart={apart}; worst={worst:0.0}");
+        Console.WriteLine($"MIRROR wind={wind} {width}x{height} lamps={lamps}: covered={covered}; reflecting={reflecting}; brighter={brighter}; apart={apart}; worst={worst:0.0}");
         Assert.IsGreaterThan(5000, covered);
         Assert.IsGreaterThan(1000, reflecting);
+        if (lamps) Assert.IsGreaterThan(200, brighter);
         // Rounding may take a ray past the edge of a thing that the reference meets.
         Assert.IsLessThanOrEqualTo(covered / 1000, apart);
 
