@@ -43,7 +43,8 @@ public sealed partial class PresentationSmokeTests
             receives = false;
             var lit = Draw(tree.Mesh, tree.Weights, winds[0])[0];
             receives = true;
-            Assert.IsGreaterThan(50, Differences(lit, images[0]).Plant, "The moving plant shades itself.");
+            // Leaves with outlines cast and take less shadow. The bound stays above the rounding that the reference allows below.
+            Assert.IsGreaterThan(textured ? 20 : 50, Differences(lit, images[0]).Plant, "The moving plant shades itself.");
         }
         if (textured)
         {
