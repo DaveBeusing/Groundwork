@@ -191,6 +191,8 @@ internal sealed unsafe partial class GpuDevice
         }
         if (props)
         {
+            // Props that receive shadows read both maps.
+            parameters[PropReceiverTable] = parameters[1];
             for (uint i = 1; i <= 2; i++)
                 parameters[i] = new D3D12_ROOT_PARAMETER
                 {
@@ -258,7 +260,7 @@ internal sealed unsafe partial class GpuDevice
                 parameters[0] = new() { ParameterType = D3D12_ROOT_PARAMETER_TYPE.D3D12_ROOT_PARAMETER_TYPE_CBV };
             }
         }
-        uint parameterCount = litFusion || propMaterials ? 5u : fusedSky || props || texture || terrainAppearance ? 3u : shadow ? 2u : 1u;
+        uint parameterCount = litFusion || propMaterials ? 5u : props && shadow ? PropReceiverTable + 1 : fusedSky || props || texture || terrainAppearance ? 3u : shadow ? 2u : 1u;
         if (props)
         {
             // Constants and map, which lie next to each other in every block of ground descriptors.
@@ -364,7 +366,7 @@ internal sealed unsafe partial class GpuDevice
             normals ? "TerrainNormals.vs.dxil" : "Cube.vs.dxil");
         // The reviewed profile covers the props that stand still. See docs/architecture/prop-wind.md.
         if ((props || propMaterials) && !propWind) VerifyPropPositionProfile(vertexShader, propMaterials);
-        var pixelShaderName = props && !propMaterials ? "PropsColor.ps.dxil" : propMaterials ? (PropMipTailPreview ? "PropsMaterialMipTail.ps.dxil" : "PropsMaterial.ps.dxil") : sky ? skyLookup ? "SkyLookup.ps.dxil" :
+        var pixelShaderName = props && !propMaterials ? shadow ? "PropsShadowed.ps.dxil" : "PropsColor.ps.dxil" : propMaterials ? (PropMipTailPreview ? "PropsMaterialMipTail.ps.dxil" : "PropsMaterial.ps.dxil") : sky ? skyLookup ? "SkyLookup.ps.dxil" :
             skyAdaptiveSingleDraw ? skyExteriorPrefilter ? "SkyExteriorSingleDraw.ps.dxil" : "SkyAtlasSingleDraw.ps.dxil" :
             skyAdaptiveRate ? skyExteriorPrefilter ? "SkyExteriorAdaptiveRate.ps.dxil" : "SkyAtlasAdaptiveRate.ps.dxil" :
             skyFineTile ? (skyExteriorPrefilter ? "SkySparseExterior.ps.dxil" : "SkySparseInterior.ps.dxil") :
@@ -389,7 +391,7 @@ internal sealed unsafe partial class GpuDevice
             var lighting = shadow ? "Shadow" : "";
             pixelShaderName = $"Preview.Terrain{chart}{material}{lighting}Sky.ps.dxil";
         }
-        if (propFade) pixelShaderName = propMaterials ? pixelShaderName.Replace(".ps.", "Fade.ps.", StringComparison.Ordinal) : "PropsFade.ps.dxil";
+        if (propFade) pixelShaderName = propMaterials ? pixelShaderName.Replace(".ps.", "Fade.ps.", StringComparison.Ordinal) : shadow ? "PropsShadowedFade.ps.dxil" : "PropsFade.ps.dxil";
         if (opticalComposite) pixelShaderName = "Optical.ps.dxil";
         if (volumeOpticalComposite) pixelShaderName = "VolumeOptical.ps.dxil";
         if (volumeCloudOpticalComposite) pixelShaderName = "VolumeCloudOptical.ps.dxil";
@@ -645,6 +647,7 @@ internal sealed unsafe partial class GpuDevice
         var hasTransparentPass = !_recordingOptical && TwilightPreviewEnabledForTests && frame.Sky.HasValue &&
             PropStream is { HasTransparentAssets: true };
         _resourceDiagnostics?.BeginRecording();
+        _recordedShadows = shadows.Constants;
         Span<RenderPassId> stages = stackalloc RenderPassId[GpuPassPlan.LastPassId];
         var depthOnlyClear = plan.Passes[0].Id == GpuPassPlan.DepthClear;
         var replacesColorClear = depthOnlyClear && frame.Scene.HasValue;
@@ -970,6 +973,28 @@ internal sealed unsafe partial class GpuDevice
                 Draw(commands, target, subsequent!.Value);
             else if (pass == GpuPassPlan.SceneOutput)
                 DrawSceneOutput(commands, target, output);
+            else if (pass == GpuPassPlan.AmbientOcclusion)
+            {
+                // The application follows at once, so both share one pair of time stamps.
+                if (shadowTiming is { MeasuresSky: true })
+                    timingLayout.OcclusionStart = shadowTiming.Stamp(commands, ref timingLayout);
+                DrawAmbientOcclusion(commands, target, frame.Scene!.Value);
+            }
+            else if (pass == GpuPassPlan.AmbientOcclusionApply || pass == GpuPassPlan.ForegroundLegacyAmbientOcclusionApply)
+            {
+                var legacy = pass == GpuPassPlan.ForegroundLegacyAmbientOcclusionApply;
+                var replay = !legacy && timingLayout.OcclusionEnd != 0;
+                if (replay)
+                    timingLayout.OcclusionReplayStart = shadowTiming!.Stamp(commands, ref timingLayout);
+                ApplyAmbientOcclusion(commands, target, legacy ? target.Rtv : rtv, frame.Scene!.Value,
+                    optical: !legacy && _recordingVolumeForeground);
+                if (shadowTiming is { MeasuresSky: true })
+                {
+                    var end = shadowTiming.Stamp(commands, ref timingLayout);
+                    if (replay) timingLayout.OcclusionReplayEnd = end;
+                    else timingLayout.OcclusionEnd = end;
+                }
+            }
             else if (pass == GpuPassPlan.Water || pass == GpuPassPlan.ForegroundLegacyWater)
             {
                 var legacy = pass == GpuPassPlan.ForegroundLegacyWater;
@@ -1233,6 +1258,7 @@ internal sealed unsafe partial class GpuDevice
             fogColorOpacity = new(fog.Color, fog.MaxOpacity);
             fogDepth = GetFogDepthConstants(fog);
         }
+        var tint = scene.Tint;
         var sunDirection = Vector4.Zero;
         var sunDirect = Vector4.Zero;
         var sunAmbient = Vector4.Zero;
@@ -1242,11 +1268,16 @@ internal sealed unsafe partial class GpuDevice
             sunDirect = new(sun.Direct, 0);
             sunAmbient = new(sun.Ambient, 0);
             if (scene is { TerrainGrainOffset: { } grain, TerrainMaterial: null })
+            {
                 // Unused lanes of the untextured terrain shader. See Shade in Cube.hlsl.
+                var route = scene.TerrainRock ? 10 : 2;
+                if (scene.TerrainCliffs is { } cliffs)
+                    (route, grain, tint.W) = (route + 4, new(cliffs.X, cliffs.Y, cliffs.Z), cliffs.W);
                 (sunDirection, fogDepth.W, sunDirect.W, sunAmbient.W) =
-                    (PackLight(scene, sun, scene.TerrainRock ? 10 : 2), grain.X, grain.Y, grain.Z);
+                    (PackLight(scene, sun, route), grain.X, grain.Y, grain.Z);
+            }
         }
-        return new DrawConstants(scene.World * scene.View * projection, scene.Tint, fogColorOpacity,
+        return new DrawConstants(scene.World * scene.View * projection, tint, fogColorOpacity,
             fogDepth, sunDirection, sunDirect, sunAmbient);
     }
 

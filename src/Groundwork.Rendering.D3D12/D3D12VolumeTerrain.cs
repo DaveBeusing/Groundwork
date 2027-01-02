@@ -29,8 +29,17 @@ public readonly record struct VolumeCamera(VolumeViewIdentity View, PlanetVector
     /// a prop gets the same light. Props with a material always follow the sun.</summary>
     public bool PropSunlight { get; init; }
 
+    /// <summary>Optional share of the light that the ground gives back, as linear RGB from 0 to 1. Untextured props then get light
+    /// from the sky above and the ground below. Needs <see cref="PropSunlight"/>. The opacity of the vertex color of an opaque
+    /// prop marks leaves: 255 is wood or stone, 0 a leaf that lets sunlight through.</summary>
+    public Vector3? PropGroundReflectance { get; init; }
+
     /// <summary>Adds the props that cast shadows to the terrain shadow maps. Needs <see cref="TerrainShadows"/>.</summary>
     public bool PropShadows { get; init; }
+
+    /// <summary>Lets opaque props without a material receive the shadows of the terrain shadow maps, from terrain and from
+    /// props that cast. Needs <see cref="PropSunlight"/> and <see cref="TerrainShadows"/>.</summary>
+    public bool PropReceiveShadows { get; init; }
 
     /// <summary>Optional wind in the props that have <see cref="D3D12PropAsset.NearWind"/>. Without it every prop stands still.</summary>
     public RenderWind? PropWind { get; init; }
@@ -43,11 +52,22 @@ public readonly record struct VolumeCamera(VolumeViewIdentity View, PlanetVector
     /// the vertex color scales them too. Strong colors show as mineral in gray rock.</summary>
     public bool TerrainRock { get; init; }
 
+    /// <summary>Radius of the planet at the foot of its mountains in metres, from 1 to <see cref="MaximumCliffRadiusMeters"/>.
+    /// Adds ribs, ledges and broken faces of 3 to 50 m to steep ground, so that distant walls look like rock. Zero adds none.
+    /// Needs <see cref="TerrainGrain"/>. The opacity of the vertex color scales them too. A light at the eye shows none.</summary>
+    public float TerrainCliffRadiusMeters { get; init; }
+
+    /// <summary>A larger planet leaves too few digits for places on its walls.</summary>
+    public const float MaximumCliffRadiusMeters = 65_536;
+
     /// <summary>Optional rain around the camera. Only the scene color output draws it.</summary>
     public RenderRain? Rain { get; init; }
 
     /// <summary>Optional sea around the planet. Only the scene color output draws it.</summary>
     public RenderWater? Water { get; init; }
+
+    /// <summary>Optional darkening of corners, gaps and contact lines. Only the scene color output draws it.</summary>
+    public RenderAmbientOcclusion? AmbientOcclusion { get; init; }
 
     /// <summary>Optional shade of the cloud layers of <see cref="Sky"/> on terrain and props.</summary>
     public RenderCloudShadows? CloudShadows { get; init; }
@@ -75,6 +95,7 @@ public sealed partial class D3D12Renderer
     private readonly VolumeRendererAuthority? _volumeAuthority;
     private readonly Lock _volumeGate = new();
     private readonly VolumeReadinessNotification _volumeReadiness = new();
+    private bool _holdsOrbitalImage;
     private bool _volumePacking;
     private VolumeStage? _volumeStage;
     // Bound to the exact registration, so retry, replacement and rejection need no separate settlement.
@@ -261,7 +282,7 @@ public sealed partial class D3D12Renderer
     /// <param name="sequence">Identifies the hold in the terrain journal. Later frames need a higher sequence.</param>
     /// <returns>False when there is no such image or this renderer already accepted a frame. Submit a mask then.</returns>
     /// <remarks>The immediately preceding renderer of the same device session must have presented an orbital scene in
-    /// this window and stopped cleanly. Nothing is presented, so <see cref="RendererSnapshot.LastPresentedSequence"/>
+    /// this window and stopped cleanly. Nothing of a scene is presented, so <see cref="RendererSnapshot.LastPresentedSequence"/>
     /// does not advance. No terrain of an older view can be visible, because this renderer has not drawn any.</remarks>
     public bool TryHoldOrbitalImage(VolumeViewIdentity view, ulong sequence)
     {
@@ -274,8 +295,12 @@ public sealed partial class D3D12Renderer
                 !_volume.ConfirmMask(view, _volumeAuthority, sequence))
                 return false;
             _volumeConfirmedMask = new(view, sequence);
-            return true;
+            Volatile.Write(ref _holdsOrbitalImage, true);
         }
+
+        // An interface can wait already. The owner now has an image to draw it over.
+        Wake();
+        return true;
     }
 
     /// <summary>Keeps the last presented image in the window instead of a mask until the terrain of a new view replaces it.</summary>
@@ -333,7 +358,8 @@ public sealed partial class D3D12Renderer
     /// <param name="distantIncluded">True when the staged geometry draws the sheet. The sheet is left out when it
     /// surrounds another window, its color is refused, or the generation's remaining credits cannot hold it with
     /// the same appearance as the near terrain. Near terrain is then staged exactly as without the sheet.</param>
-    /// <remarks>Unqualified opt-in preview. The sheet is drawing data only: collision, publication, fine coverage
+    /// <remarks>Unqualified opt-in preview. A sheet with its own surface, see <see cref="PlanetDistantTerrain.WithSurface"/>, keeps
+    /// those colors, and the color policy is not asked for it. The sheet is drawing data only: collision, publication, fine coverage
     /// and near-clearance proofs keep using the near meshes. Raise <see cref="VolumeCamera.FarPlane"/> to see it.</remarks>
     public MeshReplacementSubmissionResult TryStageVolumeTerrain(ulong generation, NorthGroundFogFootprint? groundFog,
         PlanetDistantTerrain distant, out bool distantIncluded)
@@ -563,6 +589,9 @@ public sealed partial class D3D12Renderer
         frame = default;
         if (camera.View.Frame.Revision == 0)
             return false;
+        var cliffs = camera.TerrainCliffRadiusMeters;
+        if (cliffs is not (0 or (>= 1 and <= VolumeCamera.MaximumCliffRadiusMeters)))
+            return false;
         Vector3 local;
         try
         {
@@ -583,17 +612,23 @@ public sealed partial class D3D12Renderer
             Fog = camera.Fog,
             Rain = camera.Rain,
             Water = camera.Water,
+            AmbientOcclusion = camera.AmbientOcclusion,
             CloudShadows = camera.Sunlight is { EyeRangeMeters: > 0 } ? null : camera.CloudShadows,
             Sunlight = camera.Sunlight,
             TerrainMaterial = camera.TerrainMaterial,
             ShadowOrigin = shadows ? new(camera.View.Frame.Origin.X,
                 camera.View.Frame.Origin.Y, camera.View.Frame.Origin.Z) : null,
             PropShadows = shadows && camera.PropShadows,
+            PropReceiveShadows = shadows && camera.PropReceiveShadows,
             PropSunlight = camera.PropSunlight,
+            PropGroundReflectance = camera.PropGroundReflectance,
             PropWind = camera.PropWind,
             TerrainGrainOffset = camera is { TerrainGrain: true, Sunlight: not null, TerrainMaterial: null }
                 ? GrainOffset(camera.View.Frame.Origin) : null,
             TerrainRock = camera.TerrainRock,
+            TerrainCliffs = cliffs > 0 && camera is { TerrainGrain: true, Sunlight: { EyeRangeMeters: 0 }, TerrainMaterial: null }
+                ? new((float)camera.View.Frame.Origin.X, (float)camera.View.Frame.Origin.Y, (float)camera.View.Frame.Origin.Z, cliffs)
+                : null,
         }) { Sky = camera.Sky };
         return frame.IsValid;
     }
@@ -738,7 +773,7 @@ public sealed partial class D3D12Renderer
             var vertex = next % VolumeTrianglesPerMesh * 3;
             if (known is not null && known.TryFind(next, ref run, out var packed, out var source))
                 CopyVolumeTriangle(mesh, triangle, packed, source * 3, batch, vertex, origin);
-            else if (!WriteVolumeTriangle(mesh, triangle, batch, vertex, origin, colorEvaluator))
+            else if (!WriteVolumeTriangle(mesh, triangleIndex - 1, batch, vertex, origin, colorEvaluator))
                 return false;
         }
         return true;
@@ -767,10 +802,12 @@ public sealed partial class D3D12Renderer
             packed.TerrainAppearance.Slice(source, 3).CopyTo(batch.Appearance.AsSpan(vertex));
     }
 
-    private static bool WriteVolumeTriangle(PlanetVolumeMesh mesh, in VolumeTriangle triangle, in VolumeBatch batch, int vertex,
+    private static bool WriteVolumeTriangle(PlanetVolumeMesh mesh, int place, in VolumeBatch batch, int vertex,
         PlanetLocalFrame origin, VolumeTerrainSurfaceEvaluator? colorEvaluator)
     {
         var (positions, indices, colors, normals, appearance) = batch;
+        ref readonly var triangle = ref mesh.Triangles[place];
+        var own = !mesh.Colors.IsEmpty;
         if (!WriteVertex(triangle.A, vertex) ||
             !WriteVertex(triangle.B, vertex + 1) ||
             !WriteVertex(triangle.C, vertex + 2))
@@ -793,6 +830,12 @@ public sealed partial class D3D12Renderer
             positions[index] = origin.ToLocal(position);
             indices[index] = (uint)index;
             normals[index] = PackedTerrainNormal.Encode(source.Normal);
+            if (own)
+            {
+                // Distant ground with its own surface. Terrain is always opaque, and the top byte is the strength of the fine structure.
+                colors[index] = mesh.Colors[3 * place + index - vertex];
+                return true;
+            }
             if (colorEvaluator is null)
             {
                 colors[index] = (source.Material % 3) switch
