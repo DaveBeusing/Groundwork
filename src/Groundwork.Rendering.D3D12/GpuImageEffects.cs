@@ -397,7 +397,7 @@ internal sealed unsafe partial class GpuDevice
         _imageGlowUpPipeline = _imageGlowDownPipeline = _imageGlowFirstPipeline = null;
         _imageExposurePipeline = _imageHistogramPipeline = _imageOutputPipeline = null;
         _imageComputeRoot = _imageRoot = null;
-        _imageRecorded = null;
+        _imageRecorded = _imageSubmitted = null;
         _imageExposureLast = null;
     }
 }

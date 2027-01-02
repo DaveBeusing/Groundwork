@@ -123,6 +123,56 @@ public sealed partial class PresentationSmokeTests
         Assert.AreEqual(0UL, gpu.FinalDebugSummary!.Warnings);
     }
 
+    [TestMethod]
+    [DataRow(true, 0f)]
+    [DataRow(false, 0.5f)]
+    [DataRow(true, 0.5f)]
+    public void WarpSceneOutputInterfaceRepeatsTheImageEffectsExactly(bool adapts, float glow)
+    {
+        const int width = 192, height = 96;
+        var diagnostics = new ResourceDiagnostics();
+        var atlas = InterfaceTestAtlas();
+        var scene = SceneOutputScene() with { Fog = null };
+        // Both devices would share one native device, so the first one closes before the second one counts its objects.
+        var expected = new OffscreenFrame[4];
+        using (var reference = SceneOutputDevice(new(2, SmoothEdges: true)))
+        {
+            for (ulong sequence = 1; sequence <= 4; sequence++)
+                expected[sequence - 1] = GpuDevice.RenderOffscreen(reference, width, height, Frame(sequence));
+            CloseFilteringDevice(reference);
+        }
+        using var gpu = SceneOutputDevice(new(2, SmoothEdges: true), diagnostics);
+        for (ulong sequence = 1; sequence <= 4; sequence++)
+        {
+            gpu.CurrentInterface = null;
+            var drawn = GpuDevice.RenderOffscreen(gpu, width, height, Frame(sequence));
+            // The images between two scenes change nothing for the second one.
+            AssertSameImage(expected[sequence - 1], drawn);
+            gpu.KeepPresentedSceneImage();
+            foreach (var list in new[] { null, InterfaceTestList(atlas), null })
+            {
+                gpu.CurrentInterface = list;
+                var repeated = GpuDevice.RenderInterfaceOffscreen(gpu, width, height);
+                if (list is null) AssertSameImage(drawn, repeated);
+                Assert.IsTrue(diagnostics.TryRead(out var snapshot));
+                Assert.IsFalse(snapshot.TryGetPass(GpuPassPlan.ImageExposure, out _));
+                Assert.IsFalse(snapshot.TryGetPass(GpuPassPlan.ImageGlow, out _));
+            }
+        }
+        CloseFilteringDevice(gpu);
+        Assert.AreEqual(0UL, gpu.FinalDebugSummary!.Warnings);
+
+        // Every frame stops halfway, so one more step would show. The last one has no effects again.
+        RenderFrame Frame(ulong sequence) => new(sequence, new(.02f, .05f, .01f, 1), scene)
+        {
+            Image = sequence == 4 ? null : new()
+            {
+                AutoExposure = adapts ? WholeExposure with { BiasStops = sequence % 2 * 3, Seconds = 0.1 * sequence } : null,
+                Glow = glow, Dither = true,
+            },
+        };
+    }
+
     [TestMethod, TestCategory("WindowsDesktopSmoke")]
     public async Task WarpVolumeAuroraSceneOutputInterfaceMovesWithoutANewScene()
     {
