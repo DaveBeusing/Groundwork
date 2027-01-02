@@ -34,6 +34,7 @@ Each flash adds one light to the march of the [cloud layers](cloud-layers.md). N
 
 - Only `RenderSky.CloudLayers` lights up. `RenderSky.Clouds`, air and ground fog stay dark.
 - The shade of a cloud does not hide the flash from another one behind it.
+- Transparent props drawn after a sky without the optical composite do not take the flash.
 - Ground in shadow counts as lit by the sun, so it takes up too little of the flash by day.
 - Distance fog of the scene brightens together with the ground. Clouds, air and ground fog do not.
 - Far away, one step of the depth is larger than a pixel, and the ground counts as level.
