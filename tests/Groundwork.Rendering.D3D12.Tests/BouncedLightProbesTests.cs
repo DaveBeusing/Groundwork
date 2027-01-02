@@ -142,6 +142,49 @@ public sealed class BouncedLightProbesTests
         Assert.IsLessThan(0.001f, probes.Sample(constants, new(20.5f, 32.5f, 20), Vector3.UnitZ, Vector3.Zero).Y);
     }
 
+    // A lamp of the scene against exact paths, with and without a cone.
+    [TestMethod]
+    [DataRow(0f, "")]
+    [DataRow(70f, "")]
+    [DataRow(70f, "turned")]
+    public void SceneLampFollowsExactPaths(float cone, string lie)
+    {
+        var (origin, turn) = Lie(lie);
+        var scene = BouncedLightScene.Room(false, origin, turn);
+        var eye = new Vector3(31.2f, 29.3f, 21.9f);
+        var lamp = new RenderLamp(eye, new(12, 11, 9), 48) { Direction = Vector3.Normalize(new(0.1f, 1, 0.05f)), ConeDegrees = cone, InnerConeDegrees = cone / 2, CastsShadow = true };
+        var dark = new RenderSunlight(Vector3.UnitZ, Vector3.Zero, Vector3.Zero);
+        var (probes, constants) = Settle(scene, dark, eye, 6, lamp);
+        float apart = 0, sum = 0, exact = 0;
+        foreach (var (middle, normal) in RoomFaces(scene))
+        {
+            var expected = scene.Follow(dark, middle, normal, 512, 8, 7, lamp).Y;
+            var actual = probes.Sample(constants, scene.Place(middle), scene.Way(normal), Vector3.Zero).Y;
+            (apart, sum, exact) = (apart + MathF.Abs(actual - expected), sum + actual, exact + expected);
+        }
+        Console.WriteLine($"BOUNCED LIGHT scene lamp cone={cone} {lie}: exact mean={exact / 288:0.0000}; mean error={sum / exact - 1:P1}; error per face={apart / exact:P1}");
+        Assert.IsLessThan(0.2f, MathF.Abs(sum / exact - 1));
+        Assert.IsLessThan(0.4f, apart / exact);
+        // No light leaves the room.
+        Assert.IsLessThan(0.001f * sum / 288, probes.Sample(constants, scene.Place(new(20.5f, 32.5f, 20)), scene.Way(Vector3.UnitZ), Vector3.Zero).Y);
+    }
+
+    [TestMethod]
+    public void StrongestLampAtTheEyeCounts()
+    {
+        var scene = BouncedLightScene.Room(false);
+        var surface = scene.Surface();
+        var eye = new Vector3(32, 32, 22);
+        RenderLamp near = new(eye + Vector3.UnitX, Vector3.One, 20), bright = new(eye + 10 * Vector3.UnitX, new(20), 30), far = new(eye + 31 * Vector3.UnitX, new(4000), 30);
+        Assert.AreEqual(near.Position, Chosen(near, bright, far));
+        Assert.AreEqual(bright.Position, Chosen(bright, far));
+        // Out of its range a lamp is no light at the eye.
+        Assert.AreEqual(Vector3.Zero, Chosen(far));
+        Assert.AreEqual(Vector3.Zero, Chosen());
+
+        Vector3 Chosen(params RenderLamp[] lamps) => BouncedLightConstants.Create(surface, Day, 1, eye, eye, Vector3.UnitZ, scene.Origin, null, 0, lamps).Lamp.Position;
+    }
+
     // The eye walks out of a cave and along a wall. Ground keeps its light while the probes around it change.
     [TestMethod]
     public void LightRestsOnTheGroundWhileTheEyeMoves()
@@ -310,7 +353,7 @@ public sealed class BouncedLightProbesTests
     [TestMethod]
     public void WordsKeepLightAndPlanes()
     {
-        Assert.AreEqual(208, Unsafe.SizeOf<BouncedLightConstants>());
+        Assert.AreEqual(256, Unsafe.SizeOf<BouncedLightConstants>());
         var random = new Random(3);
         for (var index = 0; index < 2000; index++)
         {
@@ -362,10 +405,10 @@ public sealed class BouncedLightProbesTests
         return constants;
     }
 
-    private static (BouncedLightProbes Probes, BouncedLightConstants Constants) Settle(BouncedLightScene scene, RenderSunlight sun, Vector3 eye, int rounds)
+    private static (BouncedLightProbes Probes, BouncedLightConstants Constants) Settle(BouncedLightScene scene, RenderSunlight sun, Vector3 eye, int rounds, RenderLamp? lamp = null)
     {
         var surface = scene.Surface();
-        var constants = scene.Constants(surface, sun, eye);
+        var constants = scene.Constants(surface, sun, eye, lamp: lamp);
         var probes = new BouncedLightProbes();
         var entries = BouncedLightScene.Entries(surface, constants, scene.Origin);
         for (var round = 0; round < rounds; round++)

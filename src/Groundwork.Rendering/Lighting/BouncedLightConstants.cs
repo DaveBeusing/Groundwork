@@ -41,15 +41,19 @@ internal struct BouncedLightConstants
     private readonly float _padding6;
     internal GridPoint Cascade2;
     private readonly float _padding7;
+    /// <summary>The one lamp whose light comes back from the ground.</summary>
+    internal RenderLampGrid.Packed Lamp;
 
     internal readonly GridPoint Cascade(int index) => index == 0 ? Cascade0 : index == 1 ? Cascade1 : Cascade2;
 
     /// <param name="sun">Already without the part that clouds take.</param>
     /// <param name="eye">Local place of the eye.</param>
     /// <param name="up">Canonical direction away from the planet.</param>
+    /// <param name="lamps">Lamps of the scene. The one that is strongest at the eye counts.</param>
     /// <param name="reflectance">Share of the light that ground outside the window gives back. Null takes the mean of the window.</param>
     internal static BouncedLightConstants Create(BouncedLightSurface surface, in RenderSunlight sun, float strength, Vector3 eye,
-        Vector3 lamp, Vector3 up, (double X, double Y, double Z) origin, Vector3? reflectance, uint epoch)
+        Vector3 lamp, Vector3 up, (double X, double Y, double Z) origin, Vector3? reflectance, uint epoch,
+        ReadOnlySpan<RenderLamp> lamps = default)
     {
         var anchor = GridPoint.Floor(origin.X, origin.Y, origin.Z);
         const int mask = BouncedLightProbes.Period - 1;
@@ -79,6 +83,7 @@ internal struct BouncedLightConstants
             Cascade0 = First(0),
             Cascade1 = First(1),
             Cascade2 = First(2),
+            Lamp = Strongest(lamps, eye),
         };
 
         GridPoint First(int cascade)
@@ -86,5 +91,21 @@ internal struct BouncedLightConstants
             const int half = BouncedLightProbes.ProbesPerAxis / 2 - 1;
             return (GridPoint.Floor(center) + wrapped).Shift(cascade) - new GridPoint(half, half, half);
         }
+    }
+
+    // The shape of its cone does not matter, so a head lamp stays the same lamp while it turns.
+    private static RenderLampGrid.Packed Strongest(ReadOnlySpan<RenderLamp> lamps, Vector3 eye)
+    {
+        var (best, chosen) = (0f, -1);
+        for (var index = 0; index < lamps.Length; index++)
+        {
+            ref readonly var lamp = ref lamps[index];
+            var squared = Vector3.DistanceSquared(lamp.Position, eye);
+            var window = Math.Clamp(1 - MathF.Pow(squared / (lamp.RangeMeters * lamp.RangeMeters), 2), 0, 1);
+            var score = Vector3.Dot(lamp.Color, new(0.2126f, 0.7152f, 0.0722f)) * window * window / (1 + squared);
+            if (score > best)
+                (best, chosen) = (score, index);
+        }
+        return chosen < 0 ? default : RenderLampGrid.Pack(lamps[chosen]);
     }
 }

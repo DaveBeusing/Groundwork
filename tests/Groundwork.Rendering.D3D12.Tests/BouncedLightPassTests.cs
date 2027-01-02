@@ -10,6 +10,7 @@ public sealed partial class PresentationSmokeTests
     [DataRow("cave", 0f, true)]
     [DataRow("gorge", 0f, false)]
     [DataRow("room", 10f, false)]
+    [DataRow("lamp", 0f, false)]
     public void WarpBouncedLightMatchesTheReference(string name, float lamp, bool drops)
     {
         const int Width = 96, Height = 64;
@@ -26,12 +27,17 @@ public sealed partial class PresentationSmokeTests
         var up = new Vector3(view.M12, view.M22, view.M32);
         var sun = new RenderSunlight(lamp > 0 ? -forward : Vector3.Normalize(new(0.35f, -0.6f, 0.72f)), new(lamp > 0 ? 0.6f : 0.9f),
             lamp > 0 ? Vector3.Zero : new(0.4f, 0.5f, 0.6f)) { EyeRangeMeters = lamp };
+        // A lamp of the scene with a cone stands for the head lamp. Its own light has other tests, so it points away from the view.
+        RenderLamp[] lamps = name == "lamp" ? [new(eye, new(12, 11, 9), 40) { Direction = -forward, ConeDegrees = 100, InnerConeDegrees = 60 }] : [];
+        if (name == "lamp")
+            sun = sun with { Direct = Vector3.Zero, Ambient = Vector3.Zero };
         var mesh = scene.Mesh();
         var surface = scene.Surface(mesh);
         var place = new PropPoint(scene.Origin.X + eye.X, scene.Origin.Y + eye.Y, scene.Origin.Z + eye.Z);
         var drawn = new RenderScene(Matrix4x4.Identity, Vector4.One, view, FieldOfView, 0.1f, 200)
         {
             Sunlight = sun, PropOrigin = new(scene.Origin.X, scene.Origin.Y, scene.Origin.Z), PropEye = place, BouncedLight = new(1),
+            Lamps = [.. lamps],
         };
         // Some lists are recorded and then dropped, also the one that brings a new surface.
         var drop = false;
@@ -58,7 +64,7 @@ public sealed partial class PresentationSmokeTests
                 if (drops && frame == 6)
                     gpu.ActiveMeshGeometry.BouncedSurface = new(old = surface);
                 constants = BouncedLightConstants.Create(old, sun, 1, eye, eye + RenderSunlight.EyeOffset.X * right + RenderSunlight.EyeOffset.Y * up,
-                    Vector3.Normalize(new((float)place.X, (float)place.Y, (float)place.Z)), scene.Origin, null, schedule.Epoch);
+                    Vector3.Normalize(new((float)place.X, (float)place.Y, (float)place.Z)), scene.Origin, null, schedule.Epoch, lamps);
                 var entries = schedule.Next(old, constants, GridPoint.Floor(scene.Origin.X, scene.Origin.Y, scene.Origin.Z));
                 if (drop = drops && frame is (0 or 1 or 6 or 9))
                 {

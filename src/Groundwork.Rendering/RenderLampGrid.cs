@@ -34,8 +34,9 @@ internal sealed class RenderLampGrid
     private static readonly float SliceScale = (Slices - 2) / MathF.Log2(LastMeters / FirstMeters);
     private static readonly float SliceShift = 1 - SliceScale * MathF.Log2(FirstMeters);
 
+    /// <summary>A lamp as the shaders read it. All zero is no lamp.</summary>
     [StructLayout(LayoutKind.Sequential)]
-    private struct Packed
+    internal struct Packed
     {
         internal Vector3 Position;
         internal float InverseSquaredRange;
@@ -221,7 +222,8 @@ internal sealed class RenderLampGrid
         return Vector3.Min(light, new(BrightestLight));
     }
 
-    private static Vector3 Light(in Packed lamp, Vector3 position, Vector3 normal)
+    /// <summary>Light of one lamp on a surface, without a shadow.</summary>
+    internal static Vector3 Light(in Packed lamp, Vector3 position, Vector3 normal)
     {
         var away = lamp.Position - position;
         var squared = Vector3.Dot(away, away);
@@ -232,7 +234,7 @@ internal sealed class RenderLampGrid
         return lamp.Color * (window * window * cone * cone / MathF.Max(squared, LeastSquared) * Math.Clamp(Vector3.Dot(normal, away), 0, 1));
     }
 
-    private static Packed Pack(in RenderLamp lamp)
+    internal static Packed Pack(in RenderLamp lamp)
     {
         var packed = new Packed
         {

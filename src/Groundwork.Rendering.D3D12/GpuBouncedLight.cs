@@ -66,7 +66,8 @@ internal sealed unsafe partial class GpuDevice
         var place = (origin.X, origin.Y, origin.Z);
         var light = BelowClouds(sun, scene) with { EyeRangeMeters = MathF.Round(sun.EyeRangeMeters) };
         var constants = BouncedLightConstants.Create(surface, light, scene.BouncedLight.Value.Strength, 2 * HalfEye(scene.View),
-            LampPlace(scene.View), up, place, scene.PropGroundReflectance, _bouncedSchedule!.Epoch);
+            LampPlace(scene.View), up, place, scene.PropGroundReflectance, _bouncedSchedule!.Epoch,
+            scene.Lamps.AsSpan());
         var entries = _bouncedSchedule.Next(surface, constants, GridPoint.Floor(origin.X, origin.Y, origin.Z));
         constants.Probes = (uint)entries.Length;
         _bouncedEntries = entries.Length;

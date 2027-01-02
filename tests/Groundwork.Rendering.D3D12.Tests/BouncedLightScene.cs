@@ -113,9 +113,9 @@ internal sealed class BouncedLightScene
 
     /// <param name="sun">In the directions of the path tracer, like the eye.</param>
     /// <param name="up">Direction in the turned scene. Null turns the up of the path tracer.</param>
-    internal BouncedLightConstants Constants(BouncedLightSurface surface, in RenderSunlight sun, Vector3 eye, Vector3? up = null) =>
+    internal BouncedLightConstants Constants(BouncedLightSurface surface, in RenderSunlight sun, Vector3 eye, Vector3? up = null, RenderLamp? lamp = null) =>
         BouncedLightConstants.Create(surface, sun with { Direction = Way(sun.Direction) }, 1, Place(eye), Place(eye), up ?? Way(Vector3.UnitZ),
-            Origin, Reflectance, 0);
+            Origin, Reflectance, 0, lamp is { } shining ? [shining with { Position = Place(shining.Position), Direction = Way(shining.Direction) }] : []);
 
     private static readonly Vector3 Reflectance = new(0.5f);
 
@@ -134,7 +134,7 @@ internal sealed class BouncedLightScene
     }
 
     /// <summary>The exact light of a surface from all sides except straight from the sun, by following paths.</summary>
-    internal Vector3 Follow(in RenderSunlight sun, Vector3 place, Vector3 normal, int paths, int bounces, int seed)
+    internal Vector3 Follow(in RenderSunlight sun, Vector3 place, Vector3 normal, int paths, int bounces, int seed, RenderLamp? lamp = null)
     {
         var random = new Random(seed);
         var ground = PropSkyLight.GroundLight(Vector3.UnitZ, Reflectance, sun);
@@ -157,6 +157,11 @@ internal sealed class BouncedLightScene
                 var facing = Vector3.Dot(side, sun.Direction);
                 if (facing > 0 && !Cast(at + side * 0.001f, sun.Direction, out _, out _, out _))
                     sum += share * sun.Direct * facing;
+                if (lamp is not { } shining)
+                    continue;
+                var toLamp = shining.Position - at;
+                if (!Cast(at + side * 0.001f, Vector3.Normalize(toLamp), out var wall, out _, out _) || wall > toLamp.Length())
+                    sum += share * RenderLampGrid.Light(RenderLampGrid.Pack(shining), at, side);
             }
         }
         return sum / paths;

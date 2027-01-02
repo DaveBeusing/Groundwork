@@ -197,6 +197,23 @@ float3 LightAt(float3 place, float3 direction, uint found)
         if (hit.Cell == None && !hit.Lost)
             light = direct * facing;
     }
+    [branch] if (BouncedLampPlace.w > 0)
+    {
+        // The same light as LampColor in Lamps.hlsli.
+        float3 away = BouncedLampPlace.xyz - local;
+        float squared = dot(away, away);
+        float share = squared * BouncedLampPlace.w;
+        float window = saturate(1 - share * share);
+        float3 toLamp = away * rsqrt(max(squared, 0.000001));
+        float inside = saturate(BouncedLampCone.w - BouncedLampColor.w * dot(toLamp, BouncedLampCone.xyz));
+        float3 lamp = BouncedLampColor.rgb * (window * window * inside * inside / max(squared, 0.01) * saturate(dot(normal, toLamp)));
+        [branch] if (any(lamp > 0))
+        {
+            Hit hit = Cast(place + normal * BouncedLift, toLamp, sqrt(squared) - BouncedLift, true);
+            if (hit.Cell == None && !hit.Lost)
+                light += lamp;
+        }
+    }
     light += SampleBounced(local, normal, 0);
     return light * float3(color & 255, color >> 8 & 255, color >> 16 & 255) / 255;
 }

@@ -23,6 +23,10 @@ cbuffer BouncedLight : register(b0, BOUNCED_LIGHT_SPACE)
     int3 BouncedWindow;
     uint BouncedFirstCell;
     int4 BouncedFirst[3];
+    // One lamp of the scene, packed like in Lamps.hlsli. All zero is none.
+    float4 BouncedLampPlace;
+    float4 BouncedLampColor;
+    float4 BouncedLampCone;
 };
 
 #if defined(BOUNCED_LIGHT_WRITE)

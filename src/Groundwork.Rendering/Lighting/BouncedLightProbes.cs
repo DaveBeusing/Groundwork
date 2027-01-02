@@ -257,6 +257,14 @@ internal sealed class BouncedLightProbes
             if (hit is { Cell: < 0, Lost: false })
                 light = direct * facing;
         }
+        var lamp = constants.Lamp.InverseSquaredRange > 0 ? RenderLampGrid.Light(constants.Lamp, local, normal) : Vector3.Zero;
+        if (lamp != Vector3.Zero)
+        {
+            var toLamp = constants.Lamp.Position - local;
+            var way = toLamp.Length();
+            if (Cast(surface, place + normal * SurfaceLift, toLamp / MathF.Max(way, 0.001f), way - SurfaceLift, true) is { Cell: < 0, Lost: false })
+                light += lamp;
+        }
         light += Sample(constants, local, normal, Vector3.Zero);
         return light * new Vector3(color & 255, color >> 8 & 255, color >> 16 & 255) / 255;
     }
