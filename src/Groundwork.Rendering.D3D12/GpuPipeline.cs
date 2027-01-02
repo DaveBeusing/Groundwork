@@ -820,13 +820,18 @@ internal sealed unsafe partial class GpuDevice
             }
             else if (pass == GpuPassPlan.ForegroundLegacyClear)
             {
-                SetOpticalPipelineMode(false);
                 ObserveUse(target.Buffer);
-                ObserveUse(_depth);
                 RecordTransition(commands, target.Buffer, D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_PRESENT,
                     D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_RENDER_TARGET);
-                ClearFrameColor(commands, target.Rtv, UsesSceneColor ? Vector4.Zero : frame.ClearColor, null);
-                ClearFrameDepth(commands, dsv);
+                // The composite writes no alpha, and no replayed ground sets it here.
+                ClearFrameColor(commands, target.Rtv, _compositeOwnsOpaque ? Vector4.UnitW :
+                    UsesSceneColor ? Vector4.Zero : frame.ClearColor, null);
+                if (!_compositeOwnsOpaque)
+                {
+                    SetOpticalPipelineMode(false);
+                    ObserveUse(_depth);
+                    ClearFrameDepth(commands, dsv);
+                }
             }
             else if (pass == GpuPassPlan.ForegroundLegacyTerrain)
             {
@@ -844,6 +849,7 @@ internal sealed unsafe partial class GpuDevice
             }
             else if (pass == GpuPassPlan.ForegroundLegacySky)
             {
+                SetOpticalPipelineMode(false);
                 var skyDsv = dsv;
                 if (TwilightPreviewEnabledForTests)
                 {
@@ -936,7 +942,13 @@ internal sealed unsafe partial class GpuDevice
             }
             else if (pass == GpuPassPlan.Props)
             {
-                if (_recordingForegroundReplay)
+                if (_compositeOwnsOpaque)
+                {
+                    if (!DrawProps(commands, target, frame.Scene!.Value with { Fog = null }, frame.Sequence,
+                            deferTransparent: false, prepareForegroundReplay: true).HasValue && !_volumeOpticalAdmission.OmitsProps)
+                        _opticalPreparationFailed = true;
+                }
+                else if (_recordingForegroundReplay)
                 {
                     if (preparedForegroundProps is { } prepared)
                         DrawPreparedForegroundProps(commands, target, prepared);

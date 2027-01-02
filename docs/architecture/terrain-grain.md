@@ -62,6 +62,7 @@ On the reference machine the earlier noise with eight corners took 0.19 ms for t
 pass below. The noise with four corners is not measured there yet. Therefore the
 option stays off by default. The proposed limit at 1920x1080 is 0.15 ms for a
 terrain pass whose ground fills the screen. The foreground route draws the
-terrain twice, so a frame pays it twice. `benchmarks/Measure-OpticalEffects.ps1`
+terrain twice, so a frame pays it twice, except over the globe of an orbital
+session and with ground to the horizon. `benchmarks/Measure-OpticalEffects.ps1`
 shows it as `terrainUs` of `ground-grain` minus `ground`. `ground-rock` adds beds,
 cracks and veins. Its proposed limit is 0.30 ms for the same pass, grain included.

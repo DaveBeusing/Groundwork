@@ -242,12 +242,12 @@ public sealed partial class PresentationSmokeTests
         };
     }
 
-    // The composite covers the replay of the opaque world, so the water in it cannot show.
+    // The composite covers every opaque pixel, so a second world below it cannot show.
     [TestMethod, TestCategory("WindowsDesktopSmoke")]
     [DataRow(26f, -.1f)]
     [DataRow(125f, -.3f)]
     [DataRow(1250f, -.9f)]
-    public void WarpVolumeAuroraSceneOutputSessionGlobeDrawsWaterOnce(float altitude, float slope)
+    public void WarpVolumeAuroraSceneOutputSessionGlobeDrawsTheWorldOnce(float altitude, float slope)
     {
         var resources = new ResourceDiagnostics();
         using var gpu = SessionGlobeDevice(resources: resources);
@@ -255,16 +255,20 @@ public sealed partial class PresentationSmokeTests
         // Between the corners and the middle of the triangles, so that land and sea are in view.
         foreach (var view in new[] { WithGlobeLayers(frame, GlobeLayers), WithGlobeClouds(frame) })
         {
-            var dry = RenderSessionGlobe(gpu, view, D3D12OpticalStatus.ReadyRasterForeground);
             var wet = WithGlobeWater(view, -.3);
-            gpu.DrawsHiddenGlobeWaterForTests = true;
+            gpu.DrawsHiddenWorldForTests = true;
+            var dryTwice = RenderSessionGlobe(gpu, view, D3D12OpticalStatus.ReadyRasterForeground);
+            AssertHiddenWorld(true, water: false);
             var twice = RenderSessionGlobe(gpu, wet, D3D12OpticalStatus.ReadyRasterForeground);
-            AssertHiddenWater(true);
-            gpu.DrawsHiddenGlobeWaterForTests = false;
+            AssertHiddenWorld(true, water: true);
+            gpu.DrawsHiddenWorldForTests = false;
+            var dry = RenderSessionGlobe(gpu, view, D3D12OpticalStatus.ReadyRasterForeground);
+            AssertHiddenWorld(false, water: false);
+            AssertVolumeAuroraSame(dryTwice, dry);
             var once = RenderSessionGlobe(gpu, wet, D3D12OpticalStatus.ReadyRasterForeground);
-            AssertHiddenWater(false);
-            // Neither the water nor the composite writes alpha. At the horizon, where the sea stands before no ground, the
-            // hidden water kept the sky away and left the clear value. Now the sky writes its alpha there.
+            AssertHiddenWorld(false, water: true);
+            // Neither the water nor the composite writes alpha, so the hidden world leaves another value at the horizon,
+            // where the sea stands before no ground.
             for (var y = 0; y < once.Height; y++)
             for (var x = 0; x < once.Width; x++)
             {
@@ -286,11 +290,13 @@ public sealed partial class PresentationSmokeTests
         }
         CloseFilteringDevice(gpu);
 
-        void AssertHiddenWater(bool present)
+        void AssertHiddenWorld(bool present, bool water)
         {
             Assert.IsTrue(resources.TryRead(out var snapshot));
-            Assert.IsTrue(snapshot.TryGetPass(GpuPassPlan.Water, out _));
-            Assert.AreEqual(present, snapshot.TryGetPass(GpuPassPlan.ForegroundWaterCopy, out _));
+            Assert.AreEqual(water, snapshot.TryGetPass(GpuPassPlan.Water, out _));
+            Assert.IsTrue(snapshot.TryGetPass(GpuPassPlan.ForegroundLegacySky, out _));
+            Assert.AreEqual(present, snapshot.TryGetPass(GpuPassPlan.ForegroundLegacyTerrain, out _));
+            Assert.AreEqual(present && water, snapshot.TryGetPass(GpuPassPlan.ForegroundWaterCopy, out _));
         }
     }
 

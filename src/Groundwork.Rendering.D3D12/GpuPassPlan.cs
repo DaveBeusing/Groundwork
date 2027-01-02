@@ -90,6 +90,7 @@ internal static class GpuPassPlan
             shape.PresentedScene && (!shape.SceneColor || shape.Scene || shape.Sky || shape.SkyInitializesColor) ||
             shape.VolumeOptical && (!shape.Optical || !shape.Scene) ||
             shape.ForegroundWorld && (!shape.ForegroundReplay || shape.VolumeOptical) ||
+            shape.CompositeOwnsOpaque && (!shape.ForegroundWorld || !shape.SceneColor) ||
             shape.ForegroundReplay && (!shape.Optical || shape.VolumeOptical || !shape.Scene ||
                 !shape.ForegroundWorld && (shape.Near != ShadowPassKind.Disabled || shape.Far != ShadowPassKind.Disabled)) ||
             shape.Optical && ((long)shape.Width * shape.Height > GpuDevice.OpticalMaximumPixels ||
@@ -157,7 +158,9 @@ internal static class GpuPassPlan
         else if (!shape.ForegroundReplay && !shape.PresentedScene)
             Add(Clear, [], Attachments(RenderLoadAction.Clear, drawColor));
         if (shape.ForegroundReplay)
-            Add(ForegroundLegacyClear, [], Attachments(RenderLoadAction.Clear, worldColor));
+            Add(ForegroundLegacyClear, [], shape.CompositeOwnsOpaque
+                ? [Output(worldColor, RenderResourceState.ColorAttachment, RenderLoadAction.Clear)]
+                : Attachments(RenderLoadAction.Clear, worldColor));
         var near = shape.Near;
         var far = shape.Far;
         // Alpha-masked props read their base color in the shadow passes too. The maps are imported with the scene below.
@@ -235,13 +238,14 @@ internal static class GpuPassPlan
             }
             else
             {
-                if (shape.ForegroundReplay)
+                if (shape.CompositeOwnsOpaque)
+                    Add(Clear, [], Attachments(RenderLoadAction.Clear, drawColor));
+                else if (shape.ForegroundReplay)
                 {
                     // One legacy opaque pass declares both terrain and prepared prop reads.
                     var legacyInputs = inputs.ToImmutable().AddRange(propInputs.Where(input => !inputs.Contains(input)));
                     Add(ForegroundLegacyTerrain, legacyInputs, Attachments(RenderLoadAction.Load, worldColor));
-                    Add(ForegroundLegacySky, [Input(Depth, RenderResourceState.DepthRead)],
-                        [Output(worldColor, RenderResourceState.ColorAttachment, RenderLoadAction.Load)]);
+                    AddLegacySky();
                     // Clear/rebuild depth with the same LESS draws, rather than replaying EQUAL.
                     Add(Clear, [], Attachments(RenderLoadAction.Clear, drawColor));
                 }
@@ -261,6 +265,9 @@ internal static class GpuPassPlan
                         Add(ForegroundWaterCopy, [Input(drawColor, RenderResourceState.ShaderRead), Input(Depth, RenderResourceState.ShaderRead)],
                             [Output(worldColor, RenderResourceState.ColorAttachment, RenderLoadAction.Load)]);
                 }
+                // The only part of the replayed world that can show here. It ends at the finished depth, water included.
+                if (shape.CompositeOwnsOpaque)
+                    AddLegacySky();
             }
         }
         // Opaque depth rejects hidden background fragments before atmosphere
@@ -320,6 +327,9 @@ internal static class GpuPassPlan
             passes.Add(new(id, previous == default ? [] : [previous], inputs, outputs));
             previous = id;
         }
+
+        void AddLegacySky() => Add(ForegroundLegacySky, [Input(Depth, RenderResourceState.DepthRead)],
+            [Output(worldColor, RenderResourceState.ColorAttachment, RenderLoadAction.Load)]);
 
         void Shadow(RenderPassId id, RenderResourceId resource, ShadowPassKind kind)
         {

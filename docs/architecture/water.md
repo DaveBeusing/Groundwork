@@ -39,8 +39,9 @@ No mesh, no streaming and no state between frames. A triangle covers the screen,
 - **Order:** after `WaterDepth` the surface counts as opaque. Sky, clouds, ground fog and rain end at it like at terrain.
   The foreground route draws the opaque world twice, but computes the water once, in the optical world. `ForegroundWaterCopy`
   puts the finished water into the replayed world, which stays in view where the composite has no proof, mostly far away. The
-  alpha of the optical target marks the water for it. The globe of an orbital session needs no copy, because the composite
-  covers every opaque pixel there.
+  alpha of the optical target marks the water for it. Over the globe of an orbital session and with ground to the horizon the
+  composite covers every opaque pixel. There the world is drawn once and needs no copy. Only the replayed sky stays, because
+  pixels without ground have no full proof and carry the mark of point sources. It runs after `WaterDepth` and ends there.
 - **Ground below:** the pass reads the scene depth. The way through the water, down and back up, gives the color. A second
   shader output holds the part of the scene that stays for each color, so no copy of the scene is needed. Refraction does
   not bend the ground.

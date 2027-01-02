@@ -374,6 +374,7 @@ internal sealed unsafe partial class GpuDevice : IDisposable
             shadows = SelectPropShadows(shadows, propShadowScene);
             EndShadowCpuScope(shadowCpu);
         }
+        _compositeOwnsOpaque = ReadCompositeOwnsOpaque(frame, owner);
         var shape = new GpuPassShape(sceneTarget.Width, sceneTarget.Height,
             frame.Scene.HasValue ? ActiveMeshGeometry?.PackedBytes ?? checked((int)(VertexCount * VertexStride)) : 0,
             frame.Scene.HasValue, frame.Sky.HasValue,
@@ -390,7 +391,7 @@ internal sealed unsafe partial class GpuDevice : IDisposable
             ForegroundWorld: _recordingVolumeForeground, SceneColor: UsesSceneColor,
             OutputWidth: target.Width, OutputHeight: target.Height, Rain: PrepareRain(frame),
             Water: water == WaterView.Surface, Underwater: water == WaterView.Underwater,
-            CompositeOwnsOpaque: CompositeOwnsOpaque,
+            CompositeOwnsOpaque: _compositeOwnsOpaque,
             PropShadows: shadows.Props is not null, UserInterface: PrepareInterface(),
             Spray: water == WaterView.Surface && PrepareSpray(frame, sceneTarget));
         // An interface covers the scene, so its buffer is no source for the next frame.
