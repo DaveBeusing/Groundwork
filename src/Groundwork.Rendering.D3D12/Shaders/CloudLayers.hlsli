@@ -254,6 +254,8 @@ float CloudLayerDensity(CloudLayerConstants stack, CloudColumnView view, uint la
     // Bulges of three sizes. The smallest soften the margin.
     float carve = 0.5;
 #if defined(CLOUD_DETAIL)
+    float weight = lerp(lerp(0.5, 0.85, convection), 1, streaks);
+    float softness = lerp(0.5, 1, streaks);
     [branch] if (!lightSample || (carving == CLOUD_FOLDED && detail > 0))
 #else
     [branch] if (!lightSample)
@@ -261,25 +263,34 @@ float CloudLayerDensity(CloudLayerConstants stack, CloudColumnView view, uint la
     {
         // Whole-number turns keep the period of the advection. Three axes and bent cells hide the noise grid.
         float3 fine = CloudChart(stack, layer, position * shell.w);
-        float3 second = float3(dot(fine, float3(1, 4, 8)), dot(fine, float3(4, 7, -4)), dot(fine, float3(8, -4, 1)));
-        fine = CloudTurn(fine);
 #if defined(CLOUD_DETAIL)
-        float large = CloudBulges(CloudBend(fine), seed ^ 0xbb67ae85u);
+        float3 turned = CloudTurn(fine);
+        float large = CloudBulges(CloudBend(turned), seed ^ 0xbb67ae85u);
         // The largest bulges also shade each other.
         carve += 0.9 * detail * (CLOUD_BULGE_MEAN - large);
         [branch] if (!lightSample)
         {
             // Detail has deeper folds instead of the smallest bulges. That saves a lookup and keeps the margins steady.
-            float small = 0;
-            [branch] if (detail < 1)
+            float depth = lerp(1, 1.3, detail);
+            float small = 0.2 * (1 - detail);
+            carve = depth * (1 - 0.5 * large) + detail * (1.04 * CLOUD_BULGE_MEAN - 0.8);
+            // The other bulges only take from the carving. Where the sample is solid without them or empty with all of
+            // them, they change nothing.
+            float solid = envelope - carve * weight;
+            [branch] if (solid < softness && solid + depth * (0.3 + small) * weight > 0)
             {
-                float3 third = float3(dot(fine, float3(2, 3, 6)), dot(fine, float3(3, -6, 2)), dot(fine, float3(6, 2, -3)));
-                small = lerp(0.2, 0, detail) * CloudBulges(CloudBend(third), seed ^ 0xa54ff53au);
+                float3 second = float3(dot(fine, float3(1, 4, 8)), dot(fine, float3(4, 7, -4)), dot(fine, float3(8, -4, 1)));
+                carve -= depth * 0.3 * CloudBulges(CloudBend(second), seed ^ 0x3c6ef372u);
+                [branch] if (small > 0)
+                {
+                    float3 third = float3(dot(turned, float3(2, 3, 6)), dot(turned, float3(3, -6, 2)), dot(turned, float3(6, 2, -3)));
+                    carve -= depth * small * CloudBulges(CloudBend(third), seed ^ 0xa54ff53au);
+                }
             }
-            carve = 1 - (0.5 * large + 0.3 * CloudBulges(CloudBend(second), seed ^ 0x3c6ef372u) + small);
-            carve = lerp(carve, 0.5 + 1.3 * (carve - 1 + 0.8 * CLOUD_BULGE_MEAN), detail);
         }
 #else
+        float3 second = float3(dot(fine, float3(1, 4, 8)), dot(fine, float3(4, 7, -4)), dot(fine, float3(8, -4, 1)));
+        fine = CloudTurn(fine);
         float3 third = float3(dot(fine, float3(2, 3, 6)), dot(fine, float3(3, -6, 2)), dot(fine, float3(6, 2, -3)));
         carve = 1 - (0.5 * CloudBulges(CloudBend(fine), seed ^ 0xbb67ae85u) + 0.3 * CloudBulges(CloudBend(second), seed ^ 0x3c6ef372u) +
             0.2 * CloudBulges(CloudBend(third), seed ^ 0xa54ff53au));

@@ -58,6 +58,7 @@ like smooth cotton: the envelope is full at the base, so no bulge reaches it, an
 - The envelope also rises above the base, so the carving shapes the underside. Storms with an anvil take half of it, because
   their low margins are too thin.
 - The folds are 1.3 times as deep around the same mean. They replace the smallest bulges, which saves a lookup.
+  Where a sample is solid or empty whatever the middle bulges are, it does not read them. That is one in seven.
 - The second light sample sees the largest bulges, so folds shade each other. The light samples leave out the lean, apart
   from the first one.
 - The sky light of a sample falls with the cloud above it, `0.25 + 0.75 / (1 + 0.3 tau sin(elevation))`. The depth towards
