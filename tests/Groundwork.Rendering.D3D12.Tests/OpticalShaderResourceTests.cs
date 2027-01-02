@@ -77,6 +77,13 @@ public sealed class OpticalShaderResourceTests
         Assert.IsFalse(Read(name + "Layered.ps.dxil").AsSpan().SequenceEqual(temporal));
     }
 
+    [TestMethod]
+    public void BouncedLightEmbedsBothPasses()
+    {
+        Assert.IsTrue(Read("BouncedLight.cs.dxil").AsSpan().StartsWith("DXBC"u8));
+        Assert.IsTrue(Read("BouncedLightStore.cs.dxil").AsSpan().StartsWith("DXBC"u8));
+    }
+
     private static void AssertDetailIsACopy(string name)
     {
         var detail = Read(name + "Detail.ps.dxil");

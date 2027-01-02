@@ -158,6 +158,8 @@
       <EmbeddedResource Include="$(_ShaderDirectory)/NearLight.ps.dxil" LogicalName="NearLight.ps.dxil" WithCulture="false" />
       <EmbeddedResource Include="$(_ShaderDirectory)/NearLightApply.ps.dxil" LogicalName="NearLightApply.ps.dxil" WithCulture="false" />
       <EmbeddedResource Include="$(_ShaderDirectory)/CloudShadow.cs.dxil" LogicalName="CloudShadow.cs.dxil" WithCulture="false" />
+      <EmbeddedResource Include="$(_ShaderDirectory)/BouncedLight.cs.dxil" LogicalName="BouncedLight.cs.dxil" WithCulture="false" />
+      <EmbeddedResource Include="$(_ShaderDirectory)/BouncedLightStore.cs.dxil" LogicalName="BouncedLightStore.cs.dxil" WithCulture="false" />
       <EmbeddedResource Include="$(_ShaderDirectory)/Water.vs.dxil" LogicalName="Water.vs.dxil" WithCulture="false" />
       <EmbeddedResource Include="$(_ShaderDirectory)/Water.ps.dxil" LogicalName="Water.ps.dxil" WithCulture="false" />
       <EmbeddedResource Include="$(_ShaderDirectory)/WaterSimple.ps.dxil" LogicalName="WaterSimple.ps.dxil" WithCulture="false" />
