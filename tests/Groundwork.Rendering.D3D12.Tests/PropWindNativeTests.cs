@@ -233,6 +233,7 @@ public sealed partial class PresentationSmokeTests
                     [new(-80, -1.7f, 10), new(80, -1.7f, 10), new(80, -1.7f, -90), new(-80, -1.7f, -90)], [0, 1, 2, 0, 2, 3], [],
                     [normal, normal, normal, normal]), Vector3.Zero)]));
                 gpu.PropStream = props;
+                if (!warp) HoldStableClock(gpu);
                 gpu.EnablePropMeasurements(1);
                 List<double> propGpu = [], frameGpu = [];
                 for (var i = 0; i < frames + 64; i++)
