@@ -13,7 +13,8 @@ public sealed partial class PresentationSmokeTests
 
     private sealed record OpticalEffectTiming(string View, string Effect, int Width, int Height, double MedianMicroseconds,
         double P95Microseconds, double MedianAboveAirMicroseconds, double[] Microseconds, SkyGpuCloudPasses MedianCloudPasses,
-        double MedianRainMicroseconds, double MedianWaterMicroseconds, double MedianTerrainMicroseconds, double MedianCloudShadowMicroseconds);
+        double MedianRainMicroseconds, double MedianWaterMicroseconds, double MedianTerrainMicroseconds, double MedianCloudShadowMicroseconds,
+        double MedianHazeMicroseconds);
 
     [TestMethod, TestCategory("WindowsDesktopSmoke")]
     public async Task OpticalEffectGpuTimings()
@@ -42,7 +43,7 @@ public sealed partial class PresentationSmokeTests
             Assert.AreEqual("warp", report.RootElement.GetProperty("adapterKind").GetString());
             var timings = report.RootElement.GetProperty("timings").EnumerateArray().ToArray();
             // Five globe views include temporal layers; closed ice and lake add two rows.
-            Assert.HasCount(23 + 5 * 4 + 2, timings);
+            Assert.HasCount(25 + 5 * 4 + 2, timings);
             foreach (var timing in timings)
             {
                 var effect = timing.GetProperty("Effect").GetString()!;
@@ -59,6 +60,7 @@ public sealed partial class PresentationSmokeTests
                     timing.GetProperty("MedianRainMicroseconds").GetDouble() > 0, effect);
                 Assert.AreEqual(effect.Contains("water", StringComparison.Ordinal),
                     timing.GetProperty("MedianWaterMicroseconds").GetDouble() > 0, effect);
+                Assert.AreEqual(effect.EndsWith("-haze", StringComparison.Ordinal), timing.GetProperty("MedianHazeMicroseconds").GetDouble() > 0, effect);
                 Assert.IsGreaterThan(0, timing.GetProperty("MedianTerrainMicroseconds").GetDouble(), effect);
                 if (layered) Assert.AreEqual(timing.GetProperty("MedianMicroseconds").GetDouble(), passes.NoiseMicroseconds +
                     passes.TraceMicroseconds + passes.ResolveMicroseconds + passes.CompositeMicroseconds, .01, effect);
@@ -184,7 +186,7 @@ public sealed partial class PresentationSmokeTests
             frames,
             debugLayerAndDred = warp,
             stableClock,
-            scope = "OpticalComposite pass, Rain pass, water passes and last terrain pass, GPU timestamps",
+            scope = "OpticalComposite pass, Rain pass, SkyHaze pass, water passes and last terrain pass, GPU timestamps",
             timings,
         }, OpticalTimingJson));
 
@@ -205,7 +207,8 @@ public sealed partial class PresentationSmokeTests
                     Percentile(samples[index], .5, value => value.RainMicroseconds),
                     Percentile(samples[index], .5, value => value.WaterMicroseconds),
                     Percentile(samples[index], .5, value => value.TerrainMicroseconds),
-                    Percentile(samples[index], .5, value => value.CloudShadowMicroseconds)));
+                    Percentile(samples[index], .5, value => value.CloudShadowMicroseconds),
+                    Percentile(samples[index], .5, value => value.HazeMicroseconds)));
                 Console.WriteLine($"OPTICAL EFFECT {view} {names[index]}: {size.Width}x{size.Height}; median={median:0.0} us; " +
                     $"p95={p95:0.0} us; aboveAir={above:0.0} us; frames={samples[index].Count}");
             }
@@ -305,6 +308,7 @@ public sealed partial class PresentationSmokeTests
         return
         [
             new("air", air),
+            new("air-haze", air with { Haze = new(0) }),
             new("clouds", clouds),
             new("clouds-reduced", WithReducedClouds(clouds)),
             new("clouds-reduced-water", WithReducedClouds(clouds), Water: true),
@@ -320,6 +324,7 @@ public sealed partial class PresentationSmokeTests
             new("aurora", air with { Aurora = natural.Aurora }),
             new("fog", air with { GroundFog = VisibleGroundFog }),
             new("ground", air, Ground: true),
+            new("ground-haze", air with { Haze = new(0) }, Ground: true),
             new("ground-grain", air, Ground: true, Grain: true),
             new("ground-rock", air, Ground: true, Grain: true, Rock: true),
             new("ground-grain-shadow", layers, Ground: true, Grain: true, Shadow: true),

@@ -41,6 +41,9 @@ public readonly record struct RenderSky(Vector3 EyeMeters, Vector3 Forward, Vect
     /// Null preserves authored cloud source without extra lighting work. No opaque light coverage is implied.</summary>
     public CloudIllumination? CloudLighting { get; init; }
 
+    /// <summary>Optional air in front of opaque surfaces. Null draws the air only where the sky is visible.</summary>
+    public RenderSkyHaze? Haze { get; init; }
+
     /// <summary>Optional shared finite optical composition; null preserves the existing sky-only output path.</summary>
     public RenderOpticalProfile? Optical { get; init; }
 
@@ -48,6 +51,7 @@ public readonly record struct RenderSky(Vector3 EyeMeters, Vector3 Forward, Vect
     {
         get
         {
+            if (Haze is { IsValid: false }) return false;
             if (GroundFog is { } fog && (!fog.IsValid(PlanetRadiusMeters) ||
                 Optical is not { VolumeForeground: true, VolumeSky: true, ReferenceBody: false })) return false;
             if (CloudLighting is { } lighting && (!lighting.IsValid || !HasClouds ||

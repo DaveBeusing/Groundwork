@@ -23,6 +23,7 @@ internal readonly record struct SkyGpuTiming(double FrameMicroseconds, double Sk
     internal SkyGpuComputeEdges ComputeEdges { get; init; }
     internal SkyGpuCloudPasses CloudPasses { get; init; }
     internal double RainMicroseconds { get; init; }
+    internal double HazeMicroseconds { get; init; }
     internal double InterfaceMicroseconds { get; init; }
     /// <summary>Map of the cloud shadow with the noise of the clouds, which the composite then finds ready.</summary>
     internal double CloudShadowMicroseconds { get; init; }
@@ -111,6 +112,8 @@ internal sealed unsafe partial class GpuDevice
         internal uint CloudShadowEnd;
         internal uint RainStart;
         internal uint RainEnd;
+        internal uint HazeStart;
+        internal uint HazeEnd;
         internal uint WaterStart;
         internal uint WaterEnd;
         internal uint LegacyWaterStart;
@@ -142,7 +145,7 @@ internal sealed unsafe partial class GpuDevice
             MeasuresPassEdges = measurePassEdges;
             MeasuresComputeEdges = measureComputeEdges;
 
-            var queryCount = measureSky ? ShadowQueryCount + 16 : measureShadows ? ShadowQueryCount : TerrainQueryCount;
+            var queryCount = measureSky ? ShadowQueryCount + 18 : measureShadows ? ShadowQueryCount : TerrainQueryCount;
             if (measurePassEdges)
                 queryCount += 2;
             if (measureComputeEdges)
@@ -272,6 +275,7 @@ internal sealed unsafe partial class GpuDevice
                         OptionalTick(ticks, layout.AtlasDispatchStart), OptionalTick(ticks, layout.AtlasDispatchEnd),
                         OptionalTick(ticks, layout.VrsDispatchStart), OptionalTick(ticks, layout.VrsDispatchEnd)) : default,
                     RainMicroseconds = layout.RainStart == 0 ? 0 : Microseconds(ticks, layout.RainStart, layout.RainEnd),
+                    HazeMicroseconds = layout.HazeStart == 0 ? 0 : Microseconds(ticks, layout.HazeStart, layout.HazeEnd),
                     InterfaceMicroseconds = layout.InterfaceStart == 0 ? 0 : Microseconds(ticks, layout.InterfaceStart, layout.InterfaceEnd),
                     CloudShadowMicroseconds = layout.CloudShadowStart == 0 ? 0 : Microseconds(ticks, layout.CloudShadowStart, layout.CloudShadowEnd),
                     WaterMicroseconds = (layout.WaterStart == 0 ? 0 : Microseconds(ticks, layout.WaterStart, layout.WaterEnd)) +

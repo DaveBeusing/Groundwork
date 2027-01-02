@@ -987,6 +987,14 @@ internal sealed unsafe partial class GpuDevice
                     else timingLayout.LegacyWaterEnd = end;
                 }
             }
+            else if (pass == GpuPassPlan.SkyHaze)
+            {
+                if (shadowTiming is { MeasuresSky: true })
+                    timingLayout.HazeStart = shadowTiming.Stamp(commands, ref timingLayout);
+                DrawHaze(commands, target, frame);
+                if (shadowTiming is { MeasuresSky: true })
+                    timingLayout.HazeEnd = shadowTiming.Stamp(commands, ref timingLayout);
+            }
             else if (pass == GpuPassPlan.Underwater)
             {
                 if (shadowTiming is { MeasuresSky: true })
