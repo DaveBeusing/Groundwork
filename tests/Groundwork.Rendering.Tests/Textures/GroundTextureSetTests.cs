@@ -54,6 +54,10 @@ public sealed class GroundTextureSetTests
         Refuses(good, good with { ReliefMeters = .016f }, "a relief above which feet would float");
         Refuses(good, good with { ReliefMeters = -.001f }, "a relief below zero");
         Assert.ThrowsExactly<ArgumentException>(() => new GroundTextureSet([good]));
+        // Textures for props follow the kinds.
+        var all = Enumerable.Repeat(good, GroundTextureSet.MaximumTextures + 1).ToArray();
+        Assert.HasCount(GroundTextureSet.MaximumTextures, new GroundTextureSet(all.AsSpan(1)).Textures.ToArray());
+        Assert.ThrowsExactly<ArgumentException>(() => new GroundTextureSet(all));
 
         static void Refuses(GroundTexture first, GroundTexture last, string reason) =>
             Assert.ThrowsExactly<ArgumentException>(() => Create(first, last), $"The set took {reason}.");

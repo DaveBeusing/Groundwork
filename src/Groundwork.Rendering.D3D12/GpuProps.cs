@@ -337,6 +337,7 @@ internal sealed unsafe partial class GpuDevice
                     return null;
                 }
                 SelectPropReceiver(scene);
+                SelectPropSurfaces(stream, scene);
                 commands->SetPipelineState(OpaquePropPipeline);
                 var references = BindPropConstants(commands, constants);
                 _propTiming?.PropEdge(commands, transparent: false, end: false);
@@ -454,6 +455,7 @@ internal sealed unsafe partial class GpuDevice
             {
                 ObserveUse(target.Buffer); ObserveUse(_depth); ObserveUse(_propData); ObserveUse(_propGeometry);
                 SelectPropReceiver(scene);
+                SelectPropSurfaces(pending.Stream, scene);
                 commands->SetPipelineState(OpaquePropPipeline);
                 var references = BindPropConstants(commands, constants);
                 int draws = DrawPropGroups(commands, pending.Stream, pending.Count, references, false, constants, scene);
@@ -527,7 +529,7 @@ internal sealed unsafe partial class GpuDevice
     {
         commands->SetPipelineState(_transparentPropPipeline);
         // Opaque groups with a material, a fade or wind leave another root signature bound.
-        if (stream.HasMaterialAssets || stream.Fade.IsEnabled || _propWindFrame.Moving)
+        if (stream.HasMaterialAssets || stream.HasSurfaceAssets || stream.Fade.IsEnabled || _propWindFrame.Moving)
             BindPropConstants(commands, constants);
         float* blendFactor = stackalloc float[4] { 0.38f, 0.38f, 0.38f, 1f };
         commands->OMSetBlendFactor(blendFactor);
@@ -569,11 +571,13 @@ internal sealed unsafe partial class GpuDevice
                 }
                 var mesh = _propMeshes![asset * 2 + first.Lod];
                 var referenceAddress = references + (ulong)start * (uint)sizeof(PropReference);
-                var useMaterial = !transparent && materialScene is { } litScene &&
+                // A model names a texture or a material, never both. Without the texture it stays plain.
+                var useSurface = !transparent && ShowsPropSurface(stream.Assets[asset]);
+                var useMaterial = !transparent && stream.Assets[asset].Surface is null && materialScene is { } litScene &&
                     _propAttributeViews is { } materialViews && materialViews[asset * 2 + first.Lod].SizeInBytes != 0 &&
                     BindPropMaterialGroup(commands, litScene, constants.WorldViewProjection, first.Material,
                         _propData->GetGPUVirtualAddress(), referenceAddress);
-                var materialRequired = alphaMaskRequired || _recordingForegroundReplay &&
+                var materialRequired = alphaMaskRequired || _recordingForegroundReplay && stream.Assets[asset].Surface is null &&
                     (first.Lod == 0 ? stream.Assets[asset].NearAttributes : stream.Assets[asset].FarAttributes) is not null;
                 if (materialRequired && !useMaterial)
                 {
@@ -587,8 +591,9 @@ internal sealed unsafe partial class GpuDevice
                     commands->SetPipelineState(transparent ? _transparentPropPipeline : OpaquePropPipeline);
                     BindPropConstants(commands, constants);
                 }
+                if (useSurface) commands->SetPipelineState(OpaquePropSurfacePipeline);
                 var moving = !transparent && first.Lod == 0 && BindPropWindGroup(commands, asset, constants);
-                previousMaterial = useMaterial || moving;
+                previousMaterial = useMaterial || useSurface || moving;
                 var vertices = mesh.Vertices;
                 var indices = mesh.Indices;
                 commands->IASetVertexBuffers(0, 1, &vertices);
@@ -600,7 +605,7 @@ internal sealed unsafe partial class GpuDevice
                 commands->IASetIndexBuffer(&indices);
                 // SV_InstanceID starts at zero for each draw. Point that draw at its own reference range.
                 if (transparent || !TryDrawFadingPropGroup(commands, stream, group, start, end, references, mesh.DrawCount,
-                    useMaterial, moving ? asset : -1, constants, ref previousMaterial, out var fadingDraws))
+                    useMaterial, useSurface, moving ? asset : -1, constants, ref previousMaterial, out var fadingDraws))
                 {
                     commands->SetGraphicsRootShaderResourceView(2, referenceAddress);
                     commands->DrawIndexedInstanced(mesh.DrawCount, (uint)(end - start), 0, 0, 0);
@@ -668,7 +673,7 @@ internal sealed unsafe partial class GpuDevice
         _propNativeBytes = (long)(dataBytes + geometryBytes);
         _propMeshes = new PackedMesh[stream.Assets.Length * 2];
         _propWindViews = stream.WindModels != 0 ? new D3D12_VERTEX_BUFFER_VIEW[stream.Assets.Length] : null;
-        _propAttributeViews = stream.HasMaterialAssets ? new D3D12_VERTEX_BUFFER_VIEW[_propMeshes.Length] : null;
+        _propAttributeViews = stream.HasMaterialAssets || stream.HasSurfaceAssets ? new D3D12_VERTEX_BUFFER_VIEW[_propMeshes.Length] : null;
         _visibleProps = new VisibleProp[stream.Limits.ResidentInstances];
         _propResidentPayloads = new int[stream.Limits.Cells][];
         _propUploads = new PropUpload[stream.Limits.PendingCells];
@@ -737,7 +742,7 @@ internal sealed unsafe partial class GpuDevice
             var bytes = checked(layout.Size + (attributes is null ? 0 : attributes.VertexCount * PropAttributeVertexStride) + PropWindBytes(wind));
             if (bytes > available - _propPayloadWritten)
                 return;
-            _propMeshes[_propMeshCursor] = PackPropMesh(mesh, attributes, layout, _propMeshCursor);
+            _propMeshes[_propMeshCursor] = PackPropMesh(mesh, attributes, layout, _propMeshCursor, stream.Assets[_propMeshCursor / 2].Surface);
             if (wind is not null) PackPropWind(wind, _propMeshCursor / 2);
             _propMeshCursor++;
             _propPayloadWritten += bytes;
@@ -1028,6 +1033,7 @@ internal sealed unsafe partial class GpuDevice
         Release(_transparentPropPipeline);
         Release(_propRoot);
         ReleasePropFade();
+        ReleasePropSurfaces();
         ReleasePropReceiver();
         _propMapped = null;
         _propGeometryMapped = null;

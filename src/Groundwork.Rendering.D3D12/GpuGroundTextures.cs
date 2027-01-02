@@ -15,6 +15,7 @@ internal sealed unsafe partial class GpuDevice
     private const uint GroundUploadTimeoutMilliseconds = 10_000;
     private ID3D12Resource* _groundLayers;
     private ID3D12Resource* _groundConstants;
+    private int _groundTextureCount;
     internal nint GroundLayersForTests => (nint)_groundLayers;
 
     /// <summary>Uploads the set and waits for the copy. Runs once for each session, before its first frame.</summary>
@@ -22,6 +23,7 @@ internal sealed unsafe partial class GpuDevice
     {
         if (set is null)
             return;
+        _groundTextureCount = set.Textures.Length;
         // The session keeps one set for its life.
         if (_session?.RetainedGroundTextures is { } retained && retained != set)
             throw new InvalidOperationException("A device session shows one set of ground textures.");
@@ -38,7 +40,7 @@ internal sealed unsafe partial class GpuDevice
         var first = set.Textures[0].Texture;
         var description = Texture(first.Width, first.Height, DXGI_FORMAT.DXGI_FORMAT_R8G8B8A8_UNORM,
             D3D12_RESOURCE_FLAGS.D3D12_RESOURCE_FLAG_NONE);
-        description.DepthOrArraySize = GroundTextureSet.Count;
+        description.DepthOrArraySize = (ushort)_groundTextureCount;
         description.MipLevels = (ushort)first.Mips.Length;
         _groundLayers = CreateResource(_device, D3D12_HEAP_TYPE.D3D12_HEAP_TYPE_DEFAULT, description,
             D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_COPY_DEST);
@@ -49,15 +51,16 @@ internal sealed unsafe partial class GpuDevice
         D3D12_RANGE unread = default;
         void* mapped = null;
         Check(_groundConstants->Map(0, &unread, &mapped), "Map ground constants");
-        var constants = new Span<Vector4>(mapped, 3 * GroundTextureSet.Count);
-        for (var kind = 0; kind < GroundTextureSet.Count; kind++)
+        var constants = new Span<Vector4>(mapped, 3 * GroundTextureSet.MaximumTextures);
+        constants.Clear();
+        for (var kind = 0; kind < _groundTextureCount; kind++)
         {
             ref readonly var ground = ref set.Textures[kind];
             constants[kind] = new(ground.Tone, ground.Slope);
-            constants[GroundTextureSet.Count + kind] = new(ground.Structure, ground.Repeats, ground.Larger, ground.Scattered ? 1 : 0);
+            constants[GroundTextureSet.MaximumTextures + kind] = new(ground.Structure, ground.Repeats, ground.Larger, ground.Scattered ? 1 : 0);
             // Rounding leaves a small mean, which would tilt all distant ground.
             var mean = ground.Texture.Payload.Slice(ground.Texture.Mips[^1].Offset, 3);
-            constants[2 * GroundTextureSet.Count + kind] = new(new Vector3(mean[0] - 128, mean[1] - 128, mean[2] - 128) / 127, ground.ReliefMeters);
+            constants[2 * GroundTextureSet.MaximumTextures + kind] = new(new Vector3(mean[0] - 128, mean[1] - 128, mean[2] - 128) / 127, ground.ReliefMeters);
         }
         _groundConstants->Unmap(0, null);
         UploadGroundTextures(set, description);
@@ -69,7 +72,7 @@ internal sealed unsafe partial class GpuDevice
 
     private void UploadGroundTextures(GroundTextureSet set, D3D12_RESOURCE_DESC description)
     {
-        int mips = description.MipLevels, count = GroundTextureSet.Count * mips;
+        int mips = description.MipLevels, count = _groundTextureCount * mips;
         var footprints = stackalloc D3D12_PLACED_SUBRESOURCE_FOOTPRINT[count];
         ulong bytes = 0;
         _device->GetCopyableFootprints(&description, 0, (uint)count, 0, footprints, null, null, &bytes);
@@ -84,7 +87,7 @@ internal sealed unsafe partial class GpuDevice
             D3D12_RANGE unread = default;
             void* mapped = null;
             Check(staging->Map(0, &unread, &mapped), "Map ground textures");
-            for (var kind = 0; kind < GroundTextureSet.Count; kind++)
+            for (var kind = 0; kind < _groundTextureCount; kind++)
             {
                 var texture = set.Textures[kind].Texture;
                 for (var level = 0; level < mips; level++)
@@ -160,7 +163,7 @@ internal sealed unsafe partial class GpuDevice
             ViewDimension = D3D12_SRV_DIMENSION.D3D12_SRV_DIMENSION_TEXTURE2DARRAY,
         };
         view.Texture2DArray.MipLevels = _groundLayers == null ? 1 : uint.MaxValue;
-        view.Texture2DArray.ArraySize = GroundTextureSet.Count;
+        view.Texture2DArray.ArraySize = (uint)Math.Max(_groundTextureCount, 1);
         _device->CreateShaderResourceView(_groundLayers, &view, handle);
         handle.ptr += increment;
         if (_groundConstants == null)
@@ -201,10 +204,10 @@ internal sealed unsafe partial class GpuDevice
         D3D12_RANGE unread = default;
         void* mapped = null;
         Check(_groundConstants->Map(0, &unread, &mapped), "Map ground constants");
-        const int count = GroundTextureSet.Count;
+        const int count = GroundTextureSet.MaximumTextures;
         var constants = new Span<Vector4>(mapped, 3 * count);
         _groundConstantsForTests ??= constants.ToArray();
-        for (var kind = 0; kind < count; kind++)
+        for (var kind = 0; kind < GroundTextureSet.Count; kind++)
         {
             var shape = _groundConstantsForTests[count + kind];
             constants[count + kind] = new(shape.X, repeats > 0 ? repeats : shape.Y, repeats > 0 ? 16 : shape.Z, scattered ? 1 : 0);

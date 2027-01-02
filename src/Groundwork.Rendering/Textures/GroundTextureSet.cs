@@ -37,6 +37,8 @@ public readonly record struct GroundTexture(CookedTexture Texture, Vector3 Tone,
 public sealed class GroundTextureSet
 {
     public const int Count = 6;
+    /// <summary>Textures of a set with those that only props show, such as bark. They follow the kinds of ground.</summary>
+    public const int MaximumTextures = 8;
     /// <summary>All textures repeat after this distance along the axes of the planet.</summary>
     public const int PeriodMeters = 256;
     public const int MaximumSize = 1024;
@@ -50,8 +52,8 @@ public sealed class GroundTextureSet
     /// <exception cref="ArgumentException">The textures differ in size, lack mips, or change the mean of the ground.</exception>
     public GroundTextureSet(ReadOnlySpan<GroundTexture> textures)
     {
-        if (textures.Length != Count)
-            throw new ArgumentException($"A ground set needs {Count} textures.", nameof(textures));
+        if (textures.Length is < Count or > MaximumTextures)
+            throw new ArgumentException($"A ground set needs {Count} to {MaximumTextures} textures.", nameof(textures));
         foreach (ref readonly var ground in textures)
         {
             ArgumentNullException.ThrowIfNull(ground.Texture, nameof(textures));

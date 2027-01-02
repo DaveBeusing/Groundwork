@@ -1,4 +1,5 @@
 using Groundwork.Rendering.Assets;
+using Groundwork.Rendering.Textures;
 
 namespace Groundwork.Rendering.D3D12;
 
@@ -18,6 +19,11 @@ public readonly record struct D3D12PropAsset(PropModel Model, RenderMesh Near, R
     /// shares in the shadow. Each such prop costs two draws and counts twice in the statistics, so keep the range short
     /// for models that stand close together. A frame with more than 256 of them changes the models with the most at once.</remarks>
     public bool BlendsMeshes { get; init; }
+    /// <summary>Shows one texture of <see cref="D3D12DiagnosticsOptions.GroundTextures"/> in frames with
+    /// <see cref="VolumeCamera.PropSurfaces"/>. Null shows none.</summary>
+    /// <remarks>Needs the attributes of both meshes and replaces a material. Their normals may be smooth across edges. One unit of
+    /// the texture coordinates is one repeat. Where the opacity of the vertex color marks a leaf, the mesh stays as it is without the texture.</remarks>
+    public int? Surface { get; init; }
     public CookedVertexAttributes? NearAttributes { get; init; }
     public CookedVertexAttributes? FarAttributes { get; init; }
     /// <summary>Lets the near mesh move in frames with <see cref="VolumeCamera.PropWind"/>. Only opaque props without attributes can.</summary>
@@ -58,6 +64,7 @@ public sealed partial class D3D12PropCells
     internal readonly D3D12PropAsset[] Assets;
     internal readonly bool HasTransparentAssets;
     internal readonly bool HasMaterialAssets;
+    internal readonly bool HasSurfaceAssets;
     internal readonly ulong WindModels; // One bit per asset.
     internal readonly ulong ShadowCasters; // One bit per asset.
     internal readonly bool HasMaskedShadowCasters;
@@ -136,6 +143,8 @@ public sealed partial class D3D12PropCells
             var hasAttributes = asset.NearAttributes is not null || asset.FarAttributes is not null;
             if (asset.AlphaMaskRequired && !hasAttributes)
                 throw new ArgumentException("Alpha-masked props require complete matching attributes for both LODs.", nameof(assets));
+            if (asset.Surface is { } surface && (surface is < 0 or >= GroundTextureSet.MaximumTextures || !hasAttributes || asset.AlphaMaskRequired))
+                throw new ArgumentException("A prop surface needs a texture of the ground set, attributes for both LODs and no alpha mask.", nameof(assets));
             if (hasAttributes && (asset.Transparent || !asset.Near.TerrainAppearance.IsEmpty || !asset.Far.TerrainAppearance.IsEmpty ||
                 !HasCompleteAttributes(asset.NearAttributes, asset.Near.Positions.Length) ||
                 !HasCompleteAttributes(asset.FarAttributes, asset.Far.Positions.Length)))
@@ -214,7 +223,8 @@ public sealed partial class D3D12PropCells
         InstancesPerCell = instancesPerCell;
         Assets = copiedAssets;
         HasTransparentAssets = Assets.Any(static asset => asset.Transparent);
-        HasMaterialAssets = Assets.Any(static asset => asset.NearAttributes is not null);
+        HasMaterialAssets = Assets.Any(static asset => asset is { NearAttributes: not null, Surface: null });
+        HasSurfaceAssets = Assets.Any(static asset => asset.Surface is not null);
         for (var i = 0; i < Assets.Length; i++)
             if (Assets[i].BlendsMeshes && packedSelection) MeshBlends |= 1UL << i;
         Ready = new StagedCell[limits.PendingCells];
