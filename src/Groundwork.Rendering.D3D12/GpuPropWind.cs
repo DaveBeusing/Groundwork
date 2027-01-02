@@ -101,6 +101,7 @@ internal sealed unsafe partial class GpuDevice
     private ID3D12PipelineState* WindPropFadePipeline => WindPropsReceive ? _propWindReceiverFadePipeline : _propWindFadePipeline;
 
     // Moving props receive shadows like the ones that stand still, with a root that holds the inputs of both.
+    // This root takes all 64 DWORDs that D3D12 allows, so another constant for props has to move to a buffer first.
     private void PreparePropWindReceiver()
     {
         if (!_propWindFrame.Moving || _propWindReceiverPipeline != null || _propWindReceiverUnavailable) return;
