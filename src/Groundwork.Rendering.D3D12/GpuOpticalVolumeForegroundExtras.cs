@@ -4,6 +4,9 @@ namespace Groundwork.Rendering.D3D12;
 
 internal sealed unsafe partial class GpuDevice
 {
+    // Like the depth of the session globe, but ground fog applies.
+    private const float WholeGroundDepthMarker = 3;
+
     private bool TryPrepareVolumeForegroundExtras(GpuTarget target, in RenderFrame frame,
         D3D12Renderer owner, in VolumeOpticalAdmission admission,
         out D3D12VolumeOpticalAdmissionReason reason)
@@ -31,6 +34,10 @@ internal sealed unsafe partial class GpuDevice
         if (!GpuOpticalRasterCoverage.TryCreateForegroundDepthBounds(admission.Rays, origin,
                 projection, sky.PlanetRadiusMeters, fineMin, fineMax, target.Width, target.Height,
                 out var depth)) return false;
+        var rays = admission.Rays;
+        if (distant?.CompletesScene(new(rays.Eye.X, rays.Eye.Y, rays.Eye.Z), scene.FarPlane) == true)
+            depth = new(default, default, new(projection.M33, projection.M43 / sky.PlanetRadiusMeters, WholeGroundDepthMarker, 0),
+                default, default);
         if (sky.GroundFog is { } requested && !GroundFogNativeConstants.IsEmpty(requested))
         {
             // Metadata only: preparation/triangle scans are never performed here.

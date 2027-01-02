@@ -325,17 +325,22 @@ internal sealed unsafe partial class GpuDevice
                 if (scene is { PropSunlight: true, Sunlight: { } sun })
                     // Three selects the light of the drawn triangle. See Shade in Cube.hlsl.
                     (sunDirection, sunDirect, sunAmbient) =
-                        (new(Vector3.Normalize(sun.Direction), 3), new(sun.Direct, 0), new(sun.Ambient, 0));
+                        (PackLight(scene, sun, 3), new(sun.Direct, 0), new(sun.Ambient, 0));
                 else if (TwilightPreviewEnabledForTests && scene.Sunlight is { } sunlight)
                     tint *= new Vector4(sunlight.Ambient + sunlight.Direct, 1);
                 var constants = new DrawConstants(projection, tint, fogColor, fogDepth, sunDirection, sunDirect, sunAmbient);
+                // The opacity of transparent props is no leaf, so they keep the plain sunlight.
+                var transparentConstants = constants;
+                if (scene is { PropSunlight: true, Sunlight: { } light, PropGroundReflectance: { } reflectance } && scene.PropEye.LengthSquared > 0)
+                    constants = WithPropSkyLight(constants, scene.PropEye, reflectance, BelowClouds(light, scene));
                 replayConstants = constants;
                 if (_recordingVolumeOptical && constants.WorldViewProjection != _volumeOpticalAdmission.Rays.ClipUniform)
                 {
                     _volumeOpticalPreparationFailed = true;
                     return null;
                 }
-                commands->SetPipelineState(_propPipeline);
+                SelectPropReceiver(scene);
+                commands->SetPipelineState(OpaquePropPipeline);
                 var references = BindPropConstants(commands, constants);
                 _propTiming?.PropEdge(commands, transparent: false, end: false);
                 draws = DrawPropGroups(commands, stream, count, references, transparent: false, constants, scene);
@@ -344,10 +349,15 @@ internal sealed unsafe partial class GpuDevice
                 if (_transparentPropPipeline != null && !_recordingVolumeOptical && !prepareForegroundReplay)
                 {
                     if (deferTransparent)
-                        return new DeferredPropDraw(stream, constants, count, draws);
+                        return new DeferredPropDraw(stream, transparentConstants, count, draws);
                     _propTiming?.TraceAllocationPhase(PropAllocationPhase.TransparentDrawStart);
                     _propTiming?.PropEdge(commands, transparent: true, end: false);
-                    draws += DrawTransparentPropGroups(commands, stream, count, references, constants);
+                    if (constants != transparentConstants || _propsReceive)
+                    {
+                        _propsReceive = false;
+                        BindPropConstants(commands, transparentConstants);
+                    }
+                    draws += DrawTransparentPropGroups(commands, stream, count, references, transparentConstants);
                     _propTiming?.PropEdge(commands, transparent: true, end: true);
                     _propTiming?.TraceAllocationPhase(PropAllocationPhase.TransparentDrawEnd);
                 }
@@ -440,11 +450,13 @@ internal sealed unsafe partial class GpuDevice
             }
             // Value-only scene/constant snapshot; material rows and frame references stay immutable.
             var scene = legacy with { Fog = null };
-            var constants = pending.Constants with { FogColorOpacity = Vector4.Zero, FogDepth = Vector4.Zero };
+            // The last lane of the fog depth holds no fog. See WithPropSkyLight.
+            var constants = pending.Constants with { FogColorOpacity = Vector4.Zero, FogDepth = new(0, 0, 0, pending.Constants.FogDepth.W) };
             if (pending.Count != 0)
             {
                 ObserveUse(target.Buffer); ObserveUse(_depth); ObserveUse(_propData); ObserveUse(_propGeometry);
-                commands->SetPipelineState(_propPipeline);
+                SelectPropReceiver(scene);
+                commands->SetPipelineState(OpaquePropPipeline);
                 var references = BindPropConstants(commands, constants);
                 int draws = DrawPropGroups(commands, pending.Stream, pending.Count, references, false, constants, scene);
                 RecordPropStatistics(pending.OpaqueDraws + draws, pending.Count);
@@ -477,19 +489,38 @@ internal sealed unsafe partial class GpuDevice
         ObserveUse(_propGeometry);
         // The original recording owns these references. A stale view is rejected
         // by the same submission check as the opaque prop draws.
+        _propsReceive = false;
         var references = BindPropConstants(commands, pending.Constants);
         var draws = DrawTransparentPropGroups(commands, pending.Stream, pending.Count, references, pending.Constants);
         RecordPropStatistics(pending.OpaqueDraws + draws, pending.Count);
     }
 
+    // Lanes that untextured props leave free. The axes of the scene are parallel to those of the planet.
+    private static DrawConstants WithPropSkyLight(in DrawConstants constants, in PropPoint eye, Vector3 reflectance, in RenderSunlight sun)
+    {
+        var length = Math.Sqrt(eye.LengthSquared);
+        var up = new Vector3((float)(eye.X / length), (float)(eye.Y / length), (float)(eye.Z / length));
+        var packed = PropSkyLight.Pack(up, PropSkyLight.GroundLight(up, reflectance, sun));
+        return constants with
+        {
+            FogDepth = constants.FogDepth with { W = packed.X },
+            SunDirection = constants.SunDirection with { W = constants.SunDirection.W + 4 },
+            SunDirect = constants.SunDirect with { W = packed.Y },
+            SunAmbient = constants.SunAmbient with { W = packed.Z },
+        };
+    }
+
     private ulong BindPropConstants(ID3D12GraphicsCommandList* commands, in DrawConstants constants)
     {
-        commands->SetGraphicsRootSignature(_propRoot);
+        if (_propsReceive)
+            BindPropReceiver(commands);
+        else
+            commands->SetGraphicsRootSignature(_propRoot);
         fixed (DrawConstants* data = &constants)
             commands->SetGraphicsRoot32BitConstants(0, FrameConstantCount, data, 0);
         var address = _propData->GetGPUVirtualAddress();
         commands->SetGraphicsRootShaderResourceView(1, address);
-        BindPropCloudShadow(commands, 3);
+        BindPropCloudShadow(commands, PropCloudTable);
         return address + (uint)_propPayloadCapacity;
     }
 
@@ -555,7 +586,7 @@ internal sealed unsafe partial class GpuDevice
                 }
                 if (!useMaterial && previousMaterial)
                 {
-                    commands->SetPipelineState(transparent ? _transparentPropPipeline : _propPipeline);
+                    commands->SetPipelineState(transparent ? _transparentPropPipeline : OpaquePropPipeline);
                     BindPropConstants(commands, constants);
                 }
                 previousMaterial = useMaterial;
@@ -996,6 +1027,7 @@ internal sealed unsafe partial class GpuDevice
         Release(_transparentPropPipeline);
         Release(_propRoot);
         ReleasePropFade();
+        ReleasePropReceiver();
         _propMapped = null;
         _propGeometryMapped = null;
         _propAttributeViews = null;
