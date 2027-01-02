@@ -30,7 +30,7 @@ internal static class GpuPassPlan
     internal static readonly RenderPassId Copy = new(8);
     internal static readonly RenderPassId Present = new(9);
     internal static readonly RenderPassId Readback = new(10);
-    internal const int LastPassId = 33;
+    internal const int LastPassId = 32;
     internal static readonly RenderPassId TransparentProps = new(11);
     internal static readonly RenderPassId DepthClear = new(12);
     internal static readonly RenderPassId OpaqueWithSky = new(13);
@@ -49,7 +49,6 @@ internal static class GpuPassPlan
     internal static readonly RenderPassId UserInterface = new(26);
     internal static readonly RenderPassId Smoke = new(30);
     internal static readonly RenderPassId LightningGround = new(32);
-    internal static readonly RenderPassId ForegroundLegacyLightningGround = new(33);
     internal static readonly RenderPassId Lightning = new(31);
     internal static readonly RenderPassId AmbientOcclusion = new(27);
     internal static readonly RenderPassId AmbientOcclusionApply = new(28);
@@ -259,8 +258,6 @@ internal static class GpuPassPlan
                     }
                     if (shape.Water && !shape.CompositeOwnsOpaque)
                         AddWater(ForegroundLegacyWater, ForegroundLegacyWaterDepth, worldColor);
-                    if (shape.Lightning && !shape.CompositeOwnsOpaque)
-                        LightGround(ForegroundLegacyLightningGround, worldColor);
                     Add(ForegroundLegacySky, [Input(Depth, RenderResourceState.DepthRead)],
                         [Output(worldColor, RenderResourceState.ColorAttachment, RenderLoadAction.Load)]);
                     // Clear/rebuild depth with the same LESS draws, rather than replaying EQUAL.
@@ -281,9 +278,14 @@ internal static class GpuPassPlan
                 // The surface counts as opaque from here, so sky, clouds, fog and rain end at it.
                 if (shape.Water)
                     AddWater(Water, WaterDepth, drawColor);
-                // Clouds and fog in front of the ground follow. They take light of their own and dim this one.
+                // Clouds and fog in front of the ground follow. They take light of their own and dim this one. Both opaque
+                // passes of the foreground route end at the same depth, so one pass lights both images.
                 if (shape.Lightning)
-                    LightGround(LightningGround, drawColor);
+                {
+                    var drawn = Output(drawColor, RenderResourceState.ColorAttachment, RenderLoadAction.Load);
+                    Add(LightningGround, [Input(Depth, RenderResourceState.ShaderRead)], shape.ForegroundReplay && !shape.CompositeOwnsOpaque
+                        ? [drawn, Output(worldColor, RenderResourceState.ColorAttachment, RenderLoadAction.Load)] : [drawn]);
+                }
             }
         }
         // Opaque depth rejects hidden background fragments before atmosphere
@@ -360,10 +362,6 @@ internal static class GpuPassPlan
                 [Output(color, RenderResourceState.ColorAttachment, RenderLoadAction.Load)]);
 
         // The flash finds the ground by its depth.
-        void LightGround(RenderPassId id, RenderResourceId color) =>
-            Add(id, [Input(Depth, RenderResourceState.ShaderRead)],
-                [Output(color, RenderResourceState.ColorAttachment, RenderLoadAction.Load)]);
-
         void AddWater(RenderPassId water, RenderPassId depth, RenderResourceId color)
         {
             Add(water, [Input(Depth, RenderResourceState.ShaderRead)],

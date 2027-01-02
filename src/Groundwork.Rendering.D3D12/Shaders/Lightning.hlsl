@@ -119,7 +119,7 @@ float3 Slope(float3 middle, float3 before, float3 after)
 }
 
 // The blending multiplies the image with this, plus one.
-float4 GlowPS(float4 position : SV_Position) : SV_Target
+float4 Glow(float4 position)
 {
     int2 pixel = (int2)position.xy;
     float depth;
@@ -149,3 +149,19 @@ float4 GlowPS(float4 position : SV_Position) : SV_Target
     float3 before = SunDirect * max(dot(normal, SunDirection), 0) + SunAmbient;
     return float4(min(light / max(before, 1e-4), MaximumGain), 0);
 }
+
+#if defined(LIGHTNING_BOTH)
+struct GlowImages
+{
+    float4 First : SV_Target0;
+    float4 Second : SV_Target1;
+};
+GlowImages GlowPS(float4 position : SV_Position)
+{
+    GlowImages images;
+    images.First = images.Second = Glow(position);
+    return images;
+}
+#else
+float4 GlowPS(float4 position : SV_Position) : SV_Target { return Glow(position); }
+#endif

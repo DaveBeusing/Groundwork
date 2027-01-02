@@ -16,6 +16,7 @@ internal sealed unsafe partial class GpuDevice
     private ID3D12PipelineState* _boltPipeline;
     private ID3D12PipelineState* _glowPipeline;
     private ID3D12PipelineState* _glowOpticalPipeline;
+    private ID3D12PipelineState* _glowBothPipeline;
     private ID3D12Resource* _lightningConstants;
     private byte* _lightningMapped;
     private bool _lightningUnavailable;
@@ -43,8 +44,12 @@ internal sealed unsafe partial class GpuDevice
             if (_glowPipeline == null)
                 _glowPipeline = CreateLightningPipeline("LightningGlow", SceneColorFormat, D3D12_BLEND.D3D12_BLEND_DEST_COLOR);
             // Clouds in front of terrain keep the world in a target of their own until the composite.
-            if (_recordingVolumeForeground && _glowOpticalPipeline == null)
+            if (_recordingVolumeForeground && CompositeOwnsOpaque && _glowOpticalPipeline == null)
                 _glowOpticalPipeline = CreateLightningPipeline("LightningGlow", OpticalSceneFormat, D3D12_BLEND.D3D12_BLEND_DEST_COLOR);
+            // The second image shows where the composite has no proof.
+            if (_recordingVolumeForeground && !CompositeOwnsOpaque && _glowBothPipeline == null)
+                _glowBothPipeline = CreateLightningPipeline("LightningGlow", OpticalSceneFormat, D3D12_BLEND.D3D12_BLEND_DEST_COLOR,
+                    second: SceneColorFormat);
             if (_lightningMapped != null)
                 return true;
             _lightningConstants = CreateResource(_device, D3D12_HEAP_TYPE.D3D12_HEAP_TYPE_UPLOAD,
@@ -83,15 +88,17 @@ internal sealed unsafe partial class GpuDevice
     }
 
     /// <summary>Lights the ground by its depth, before clouds, fog and water around the camera come in front of it.</summary>
-    /// <param name="optical">The target is the world behind the optical composite.</param>
-    private void LightGround(ID3D12GraphicsCommandList* commands, GpuTarget target, D3D12_CPU_DESCRIPTOR_HANDLE rtv, in RenderScene scene, bool optical)
+    private void LightGround(ID3D12GraphicsCommandList* commands, GpuTarget target, D3D12_CPU_DESCRIPTOR_HANDLE rtv, in RenderScene scene)
     {
         if (WriteLightningConstants(target, scene) == 0)
             return;
-        ObserveUse(optical ? _opticalColor : target.Buffer);
-        BeginLightning(commands, target, rtv);
+        var optical = _recordingVolumeForeground;
+        var both = optical && !CompositeOwnsOpaque;
+        if (optical) ObserveUse(_opticalColor);
+        if (!optical || both) ObserveUse(target.Buffer);
+        BeginLightning(commands, target, rtv, both);
         commands->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY.D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
-        commands->SetPipelineState(optical ? _glowOpticalPipeline : _glowPipeline);
+        commands->SetPipelineState(both ? _glowBothPipeline : optical ? _glowOpticalPipeline : _glowPipeline);
         commands->DrawInstanced(3, 1, 0, 0);
         EndLightning(commands);
     }
@@ -122,12 +129,13 @@ internal sealed unsafe partial class GpuDevice
         EndLightning(commands);
     }
 
-    private void BeginLightning(ID3D12GraphicsCommandList* commands, GpuTarget target, D3D12_CPU_DESCRIPTOR_HANDLE rtv)
+    private void BeginLightning(ID3D12GraphicsCommandList* commands, GpuTarget target, D3D12_CPU_DESCRIPTOR_HANDLE rtv, bool both = false)
     {
         ObserveUse(_depth);
         ObserveUse(_lightningConstants);
         BindFrameRaster(commands, target);
-        commands->OMSetRenderTargets(1, &rtv, false, null);
+        var targets = stackalloc D3D12_CPU_DESCRIPTOR_HANDLE[] { rtv, target.Rtv };
+        commands->OMSetRenderTargets(both ? 2u : 1, targets, false, null);
         RecordTransition(commands, _depth, D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_DEPTH_WRITE,
             D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
         var heap = _sceneColorSrv;
@@ -177,10 +185,13 @@ internal sealed unsafe partial class GpuDevice
         { } sun => sun,
     };
 
-    private ID3D12PipelineState* CreateLightningPipeline(string name, DXGI_FORMAT color, D3D12_BLEND source)
+    private ID3D12PipelineState* CreateLightningPipeline(string name, DXGI_FORMAT color, D3D12_BLEND source,
+        DXGI_FORMAT second = DXGI_FORMAT.DXGI_FORMAT_UNKNOWN)
     {
         var vertexShader = LoadShader(name + ".vs.dxil");
-        var pixelShader = LoadShader(name + ".ps.dxil");
+        var both = second != DXGI_FORMAT.DXGI_FORMAT_UNKNOWN;
+        var pixelName = name + (both ? ".Both.ps.dxil" : ".ps.dxil");
+        var pixelShader = LoadShader(pixelName);
         fixed (byte* vs = vertexShader, ps = pixelShader)
         {
             var description = new D3D12_GRAPHICS_PIPELINE_STATE_DESC
@@ -196,10 +207,11 @@ internal sealed unsafe partial class GpuDevice
                     DepthClipEnable = true,
                 },
                 PrimitiveTopologyType = D3D12_PRIMITIVE_TOPOLOGY_TYPE.D3D12_PRIMITIVE_TOPOLOGY_TYPE_TRIANGLE,
-                NumRenderTargets = 1,
+                NumRenderTargets = both ? 2u : 1,
                 SampleDesc = new DXGI_SAMPLE_DESC { Count = 1 },
             };
             description.RTVFormats[0] = color;
+            description.RTVFormats[1] = second;
             description.BlendState.RenderTarget[0] = new D3D12_RENDER_TARGET_BLEND_DESC
             {
                 BlendEnable = true,
@@ -214,7 +226,7 @@ internal sealed unsafe partial class GpuDevice
                     D3D12_COLOR_WRITE_ENABLE.D3D12_COLOR_WRITE_ENABLE_GREEN | D3D12_COLOR_WRITE_ENABLE.D3D12_COLOR_WRITE_ENABLE_BLUE),
             };
             ID3D12PipelineState* pipeline = null;
-            var created = CreateGraphicsState(&description, &pipeline, name + ".ps.dxil");
+            var created = CreateGraphicsState(&description, &pipeline, pixelName);
             if (created.Value < 0)
                 Release(pipeline);
             Check(created, "Create lightning pipeline");
@@ -251,11 +263,12 @@ internal sealed unsafe partial class GpuDevice
         ReleaseObservedResource(_lightningConstants);
         Release(_glowPipeline);
         Release(_glowOpticalPipeline);
+        Release(_glowBothPipeline);
         Release(_boltPipeline);
         Release(_lightningRoot);
         _lightningConstants = null;
         _lightningMapped = null;
-        _glowPipeline = _glowOpticalPipeline = _boltPipeline = null;
+        _glowPipeline = _glowOpticalPipeline = _glowBothPipeline = _boltPipeline = null;
         _lightningRoot = null;
     }
 }

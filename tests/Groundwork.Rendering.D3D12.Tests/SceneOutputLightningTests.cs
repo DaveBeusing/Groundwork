@@ -184,11 +184,13 @@ public sealed class SceneOutputLightningTests
         // Clouds and fog come after the light on the ground and before the bolt. The kept image of the world needs the light too.
         var clouds = shape with { Lightning = true, Water = true, Optical = true, ForegroundReplay = true, ForegroundWorld = true };
         Assert.IsTrue(GpuPassPlan.TryCreate(clouds, out var plan));
-        RenderPassId[] order = [GpuPassPlan.ForegroundLegacyWaterDepth, GpuPassPlan.ForegroundLegacyLightningGround, GpuPassPlan.ForegroundLegacySky,
+        RenderPassId[] order = [GpuPassPlan.ForegroundLegacyWaterDepth, GpuPassPlan.ForegroundLegacySky,
             GpuPassPlan.WaterDepth, GpuPassPlan.LightningGround, GpuPassPlan.OpticalComposite, GpuPassPlan.Lightning, GpuPassPlan.Rain];
         Assert.IsTrue(order.SequenceEqual(plan!.Passes.Select(pass => pass.Id).Where(order.Contains)));
         Assert.IsTrue(GpuPassPlan.TryCreate(clouds with { CompositeOwnsOpaque = true }, out var owned));
-        Assert.IsFalse(owned!.Passes.Any(pass => pass.Id == GpuPassPlan.ForegroundLegacyLightningGround));
+        // One pass lights both images of the world, or the only one.
+        Assert.HasCount(2, plan.Passes.Single(pass => pass.Id == GpuPassPlan.LightningGround).Outputs);
+        Assert.HasCount(1, owned!.Passes.Single(pass => pass.Id == GpuPassPlan.LightningGround).Outputs);
     }
 
     [TestMethod]

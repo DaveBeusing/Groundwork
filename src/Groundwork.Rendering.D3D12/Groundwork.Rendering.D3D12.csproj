@@ -150,6 +150,7 @@
       <EmbeddedResource Include="$(_ShaderDirectory)/LightningBolt.ps.dxil" LogicalName="LightningBolt.ps.dxil" WithCulture="false" />
       <EmbeddedResource Include="$(_ShaderDirectory)/LightningGlow.vs.dxil" LogicalName="LightningGlow.vs.dxil" WithCulture="false" />
       <EmbeddedResource Include="$(_ShaderDirectory)/LightningGlow.ps.dxil" LogicalName="LightningGlow.ps.dxil" WithCulture="false" />
+      <EmbeddedResource Include="$(_ShaderDirectory)/LightningGlow.Both.ps.dxil" LogicalName="LightningGlow.Both.ps.dxil" WithCulture="false" />
       <EmbeddedResource Include="$(_ShaderDirectory)/SmokeNoise.cs.dxil" LogicalName="SmokeNoise.cs.dxil" WithCulture="false" />
       <EmbeddedResource Include="$(_ShaderDirectory)/SmokeLight.cs.dxil" LogicalName="SmokeLight.cs.dxil" WithCulture="false" />
       <EmbeddedResource Include="$(_ShaderDirectory)/Smoke.vs.dxil" LogicalName="Smoke.vs.dxil" WithCulture="false" />
