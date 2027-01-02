@@ -59,6 +59,13 @@ public sealed class CloudShadowTests
         Assert.IsGreaterThan(.55f, Mean(Fair));
         Assert.IsGreaterThan(Mean(Broken) + .1f, Mean(Fair));
         Assert.IsLessThan(.01f, Mean(Deck));
+        // The estimate for light from all ground around leaves the shapes of the clouds out.
+        foreach (var layers in new[] { Fair, Broken, Deck, Storm })
+        {
+            Console.WriteLine($"CLOUD SHADOW mean={Mean(layers):0.000}; estimate={new RenderCloudShadows(1).MeanSunlight(layers):0.000}");
+            Assert.AreEqual(Mean(layers), new RenderCloudShadows(1).MeanSunlight(layers), .15f);
+        }
+        Assert.AreEqual(1f, new RenderCloudShadows(0).MeanSunlight(Deck));
         // Above all clouds nothing is left in the way.
         Assert.AreEqual(1f, CloudLayerField.SunlightThroughLayers(Deck, Radius, new(0, 1.1f, 0), Sun(70)));
     }

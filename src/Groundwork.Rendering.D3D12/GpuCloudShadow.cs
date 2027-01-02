@@ -25,6 +25,10 @@ internal sealed unsafe partial class GpuDevice
     private bool _recordingCloudShadow;
     private RenderSky _cloudShadowSky;
 
+    /// <summary>The sunlight that the ground around gets on average, for its light on props and for the share of the shade in corners.</summary>
+    private RenderSunlight BelowClouds(in RenderSunlight sun, in RenderScene scene) => _recordingCloudShadow && scene.CloudShadows is { } shadows
+        ? sun with { Direct = sun.Direct * shadows.MeanSunlight(_cloudShadowSky.CloudLayers!.Value) } : sun;
+
     /// <summary>Without its resources the frame keeps the full sunlight.</summary>
     private bool PrepareCloudShadow(in RenderFrame frame)
     {

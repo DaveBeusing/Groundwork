@@ -46,7 +46,8 @@ struct PropMaterialRow
 cbuffer PropAppearance : register(b1)
 {
     uint PropMaterialCount;
-    uint3 PropMaterialPadding;
+    uint PropBumpLightRows; // one bit for each row
+    uint2 PropMaterialPadding;
     PropMaterialRow MissingPropMaterial;
     PropMaterialRow PropMaterials[PropMaterialCapacity];
 };
@@ -209,14 +210,27 @@ float4 PSPropsMaterialMipTail(PropMaterialVertex input) : SV_Target
             normal = PropUnit(tangentNormal.x * tangent + tangentNormal.y * bitangent + tangentNormal.z * normal);
         }
     }
+    // Roughness without the bumps that this mip lost.
+    float fine = roughness;
     if (surface.RoughnessInNormalAlpha == 0 && surface.TextureSlots.z < PropTextureCapacity)
-        roughness *= PropMaps[surface.TextureSlots.z].SampleGrad(PropSampler, input.Uv, uvDx, uvDy).r;
+    {
+        float2 rough = PropMaps[surface.TextureSlots.z].SampleGrad(PropSampler, input.Uv, uvDx, uvDy).rg;
+        roughness *= rough.r;
+        fine *= rough.g;
+    }
+    bool bumpy = MaterialRow < min(PropMaterialCount, PropMaterialCapacity) && (PropBumpLightRows >> MaterialRow & 1) != 0 && fine < roughness;
     baseColor *= input.Color.rgb;
     float3 color = baseColor * (1 - metallic) * occlusion * SunAmbient.rgb + emissive;
     float3 view = PropUnit(HalfEye - 0.5 * input.Local);
     float normalLight = saturate(dot(normal, SunDirection.xyz));
     float normalView = saturate(dot(normal, view));
-    if (normalLight > 0 && normalView > 0 && dot(geometricNormal, SunDirection.xyz) > 0 && dot(geometricNormal, view) > 0)
+    [branch] if (bumpy)
+    {
+        if (dot(geometricNormal, SunDirection.xyz) > 0 && dot(geometricNormal, view) > 0)
+            color += EvaluateBumpLight(normal, view, baseColor, metallic, roughness, fine, SunDirection.xyz) *
+                SunDirect.rgb * CloudSunlight(input.Local);
+    }
+    else if (normalLight > 0 && normalView > 0 && dot(geometricNormal, SunDirection.xyz) > 0 && dot(geometricNormal, view) > 0)
         color += EvaluateDirectBrdf(normal, view, normalLight, normalView, baseColor, metallic, roughness,
             SunDirection.xyz) * SunDirect.rgb * (normalLight * CloudSunlight(input.Local));
     if (FogColorOpacity.a > 0)

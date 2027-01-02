@@ -30,18 +30,20 @@ internal sealed partial class PlanetLandscape
     private const float CoarseShare = .7f, FineShare = .3f;
 
     private readonly PlanetLandscapeShape _shape;
+    private readonly PlanetGroundShapes? _ground;
     private readonly double _radius;
     private readonly uint _continents, _bends, _ranges, _ridges, _hills, _coarse, _fine, _rivers, _gullies;
     private readonly float _ledge, _inverseLedge, _ledgeShare;
-    private readonly float _shore, _inlandScale, _basinScale, _rangeStart, _rangeScale;
+    private readonly float _inverseFoot, _shore, _inlandScale, _basinScale, _rangeStart, _rangeScale;
     // Immutable tiles of pure function values. A lost race only repeats work.
     private readonly Tile?[] _tiles = new Tile?[TileSlots];
 
-    internal PlanetLandscape(ulong seed, double radiusCells, PlanetLandscapeShape shape)
+    internal PlanetLandscape(ulong seed, double radiusCells, PlanetLandscapeShape shape, PlanetGroundShapes? ground = null)
     {
         if (!(radiusCells <= MaximumRadiusCells))
             throw new ArgumentOutOfRangeException(nameof(radiusCells), "The landscape generator supports up to 16,777,216 cells.");
         _shape = shape;
+        _ground = ground;
         _radius = radiusCells;
         _continents = Stream(0x434F4E54);
         _bends = Stream(0x42454E44);
@@ -53,6 +55,13 @@ internal sealed partial class PlanetLandscape
         _rivers = Stream(0x52495645);
         _lakeSeed = Stream(0x4C414B45);
         _gullies = Stream(0x47554C4C);
+        _massifSeed = Stream(0x4D415353);
+        _inverseFoot = shape.MountainHeightCells == 0 ? 0 : 1 / (shape.MountainHeightCells * FootPart);
+        _reliefs = [.. shape.Reliefs];
+        _widestRelief = _reliefs.Length == 0 ? 0 : _reliefs.Max(map => map.RadiusCells);
+        _massifBlock = Math.Max(128, shape.ReliefScaleCells * .125);
+        _massifs = new Massif?[_reliefs.Length == 0 ? 0 : MassifSlots];
+        _blocks = new Block?[_reliefs.Length == 0 ? 0 : MassifSlots];
         // Without mountain ground there is no rock to form ledges.
         _ledge = shape.DetailHeightCells == 0 ? 0 : shape.LedgeHeightCells;
         _inverseLedge = _ledge == 0 ? 0 : 1f / _ledge;
@@ -289,6 +298,7 @@ internal sealed partial class PlanetLandscape
         Raise(x, y, z, length, ref cells, out height, out mountain, out inland, out rough);
         if (!lakes.IsEmpty)
             Fill(lakes, x / length * _radius, y / length * _radius, z / length * _radius, ref cells[Cells.Shores], ref height, ref rough);
+        _ground?.Apply(x / length * _radius, y / length * _radius, z / length * _radius, ref height, ref rough);
     }
 
     // Height of the ground without lakes.
@@ -316,15 +326,28 @@ internal sealed partial class PlanetLandscape
         ground += _shape.HillHeightCells * hills * Smooth(Math.Min(1, (inland + basin) * 8));
 
         mountain = 0;
-        var range = level <= 0 ? 0 :
-            Smooth(Math.Clamp((Ranges(px, py, pz, ref cells) - _rangeStart) * _rangeScale, 0, 1)) * Smooth(Math.Min(1, inland * 6));
-        if (range > 0)
+        float range = 0, source;
+        if (_reliefs.Length != 0)
+        {
+            source = 0;
+            if (level > 0 && _shape.MountainHeightCells != 0)
+            {
+                mountain = Massifs(x / length * _radius, y / length * _radius, z / length * _radius, inland * 1.6f, ref cells, out var near);
+                // Rivers begin in front of a massif. At a slope they would end in a wall.
+                source = Math.Min(1, near * 5);
+            }
+            range = Smooth(Math.Min(1, mountain * _inverseFoot));
+        }
+        else
+            source = range = level <= 0 ? 0 :
+                Smooth(Math.Clamp((Ranges(px, py, pz, ref cells) - _rangeStart) * _rangeScale, 0, 1)) * Smooth(Math.Min(1, inland * 6));
+        if (range > 0 && _reliefs.Length == 0)
             mountain = _shape.GullyDepthCells == 0
                 ? _shape.MountainHeightCells * range * (.2f * range + .8f * Ridges(px, py, pz, ref cells))
                 : Erode(px, py, pz, range, ref cells);
         height = ground + mountain;
         if (_shape.RiverScaleCells != 0 && height > -_shape.RiverDepthCells)
-            height = Carve(px, py, pz, x / length, y / length, z / length, height, inland, range, ref cells);
+            height = Carve(px, py, pz, x / length, y / length, z / length, height, inland, source, ref cells);
         rough = _shape.DetailHeightCells * (.25f + .75f * range) * Math.Clamp(Math.Abs(height) * .125f, .15f, 1);
     }
 

@@ -230,9 +230,11 @@ internal sealed partial class PlanetLandscape
         return (ax, ay, az, y * az - z * ay, z * ax - x * az, x * ay - y * ax);
     }
 
-    private uint Mix(int i, int j, int k, uint use)
+    private uint Mix(int i, int j, int k, uint use) => MixSeed(i, j, k, _lakeSeed + use * 0x9E3779B9u);
+
+    private static uint MixSeed(int i, int j, int k, uint seed)
     {
-        var hash = unchecked((uint)i * 0x8DA6B343u ^ (uint)j * 0xD8163841u ^ (uint)k * 0xCB1AB31Fu ^ (_lakeSeed + use * 0x9E3779B9u));
+        var hash = unchecked((uint)i * 0x8DA6B343u ^ (uint)j * 0xD8163841u ^ (uint)k * 0xCB1AB31Fu ^ seed);
         hash = unchecked((hash ^ (hash >> 16)) * 0x7FEB352Du);
         hash = unchecked((hash ^ (hash >> 15)) * 0x846CA68Bu);
         return hash ^ (hash >> 16);

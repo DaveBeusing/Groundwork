@@ -123,6 +123,62 @@ internal sealed unsafe partial class GpuDevice
         _recordedInterface = true;
     }
 
+    internal GpuFrameSubmitResult TryRenderInterface(GpuTarget target) => TryRenderInterface(target, null, present: true);
+
+    /// <summary>Encodes the kept scene image again and draws the current interface over it. Nothing of the scene is drawn.</summary>
+    private GpuFrameSubmitResult TryRenderInterface(GpuTarget target, Readback? readback, bool present)
+    {
+        var completed = ReadCompletedValue();
+        if (completed == ulong.MaxValue)
+            throw new GpuNativeException("Read GPU retirement fence after device removal", RemovedReason);
+        var context = _frames[_nextFrame];
+        if (!_retirement.CanReuse(completed, context.Retirement))
+            return GpuFrameSubmitResult.Busy;
+        if (!HasPresentedSceneImage || _sceneColorTarget is not { } source || !source.IsCurrent(this, _depthGeneration) ||
+            !target.IsCurrent(this, _depthGeneration) || readback is not null && !readback.Matches(this, target))
+            return GpuFrameSubmitResult.Rejected;
+        // Without its resources the image returns without an interface, so no outdated one stays in the window.
+        var shape = new GpuPassShape(source.Width, source.Height, 0, Scene: false, Sky: false, Props: false, FollowOn: false,
+            ShadowPassKind.Disabled, ShadowPassKind.Disabled, Readback: readback is not null, Present: present, SceneColor: true,
+            OutputWidth: target.Width, OutputHeight: target.Height, UserInterface: PrepareInterface(), PresentedScene: true);
+        if (GetPassPlan(shape) is not { } plan)
+            return GpuFrameSubmitResult.Rejected;
+
+        Check(context.Allocator->Reset(), "Reset allocator");
+        Check(context.Commands->Reset(context.Allocator, null), "Reset command list");
+        _recordedInterface = false;
+        _resourceDiagnostics?.BeginRecording();
+        foreach (var pass in plan.Passes.AsSpan())
+        {
+            _resourceDiagnostics?.BeginPass(pass.Id);
+            if (pass.Id == GpuPassPlan.SceneOutput)
+                DrawSceneOutput(context.Commands, source, target, D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_COMMON);
+            else if (pass.Id == GpuPassPlan.UserInterface)
+                DrawInterface(context.Commands, target);
+            else if (pass.Id == GpuPassPlan.Copy)
+                readback!.Record(context.Commands, target.Buffer, _depth);
+            else if (pass.Id == GpuPassPlan.Present && readback is null)
+                RecordTransition(context.Commands, target.Buffer, D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_RENDER_TARGET,
+                    D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_PRESENT);
+        }
+        Check(context.Commands->Close(), "Close command list");
+
+        var commands = (ID3D12CommandList*)context.Commands;
+        var next = BeginQueueWork();
+        _resourceDiagnostics?.BeginInterfaceDraw(next);
+        _queue->ExecuteCommandLists(1, &commands);
+        Check(SignalQueueWork(next), "Signal queue");
+        _resourceDiagnostics?.Signal(next, draw: true);
+        context.Retirement = next;
+        _nextFrame = (_nextFrame + 1) % _frames.Length;
+        PublishInterface(next);
+        // An orbital capture describes the draws of a scene. This frame has none.
+        target.CaptureRenderOwner = target.CaptureColorOwner = 0;
+        target.CaptureRenderSequence = target.CaptureColorSequence = 0;
+        target.CaptureRenderFence = target.CaptureColorFence = 0;
+        return GpuFrameSubmitResult.Submitted;
+    }
+
     // Only a submitted list has copied the atlas. An aborted recording starts again.
     private void PublishInterface(ulong fence)
     {
