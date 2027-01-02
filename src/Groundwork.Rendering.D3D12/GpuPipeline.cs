@@ -1272,6 +1272,7 @@ internal sealed unsafe partial class GpuDevice
             fogColorOpacity = new(fog.Color, fog.MaxOpacity);
             fogDepth = GetFogDepthConstants(fog);
         }
+        var tint = scene.Tint;
         var sunDirection = Vector4.Zero;
         var sunDirect = Vector4.Zero;
         var sunAmbient = Vector4.Zero;
@@ -1281,11 +1282,16 @@ internal sealed unsafe partial class GpuDevice
             sunDirect = new(sun.Direct, 0);
             sunAmbient = new(sun.Ambient, 0);
             if (scene is { TerrainGrainOffset: { } grain, TerrainMaterial: null })
+            {
                 // Unused lanes of the untextured terrain shader. See Shade in Cube.hlsl.
+                var route = scene.TerrainRock ? 10 : 2;
+                if (scene.TerrainCliffs is { } cliffs)
+                    (route, grain, tint.W) = (route + 4, new(cliffs.X, cliffs.Y, cliffs.Z), cliffs.W);
                 (sunDirection, fogDepth.W, sunDirect.W, sunAmbient.W) =
-                    (PackLight(scene, sun, scene.TerrainRock ? 10 : 2), grain.X, grain.Y, grain.Z);
+                    (PackLight(scene, sun, route), grain.X, grain.Y, grain.Z);
+            }
         }
-        return new DrawConstants(scene.World * scene.View * projection, scene.Tint, fogColorOpacity,
+        return new DrawConstants(scene.World * scene.View * projection, tint, fogColorOpacity,
             fogDepth, sunDirection, sunDirect, sunAmbient);
     }
 
