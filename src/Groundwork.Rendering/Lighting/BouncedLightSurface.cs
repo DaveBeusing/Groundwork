@@ -1,3 +1,4 @@
+using System.Buffers;
 using System.Numerics;
 using System.Runtime.Intrinsics;
 
@@ -101,7 +102,8 @@ internal sealed class BouncedLightSurface
 
         var bricks = new int[BrickTable];
         var places = new List<int[]>();
-        var sums = new Sum[4096];
+        // A cave fills more than 70,000 cells. The pool keeps the array, or each ground would leave many MiB to the collector.
+        var sums = ArrayPool<Sum>.Shared.Rent(1 << 16);
         var count = 0;
         foreach (var part in parts)
         {
@@ -144,9 +146,14 @@ internal sealed class BouncedLightSurface
                         if (index == 0)
                         {
                             if (count == sums.Length)
-                                Array.Resize(ref sums, 2 * count);
+                            {
+                                var larger = ArrayPool<Sum>.Shared.Rent(2 * count);
+                                sums.CopyTo(larger, 0);
+                                ArrayPool<Sum>.Shared.Return(sums);
+                                sums = larger;
+                            }
+                            sums[count] = new() { Below = Vector128.Create(float.MaxValue), Above = Vector128.Create(float.MaxValue) };
                             index = ++count;
-                            sums[count - 1].Below = sums[count - 1].Above = Vector128.Create(float.MaxValue);
                         }
                         ref var sum = ref sums[index - 1];
                         sum.Normal += normal;
@@ -161,9 +168,9 @@ internal sealed class BouncedLightSurface
         }
 
         var words = (long)BrickTable + places.Count * (long)BrickWords + count * (long)CellWords;
-        if (count == 0 || words * sizeof(uint) > maximumBytes)
-            return null;
-        return Write(window, bricks, places, sums, count, (int)words);
+        var result = count == 0 || words * sizeof(uint) > maximumBytes ? null : Write(window, bricks, places, sums, (int)words);
+        ArrayPool<Sum>.Shared.Return(sums);
+        return result;
     }
 
     // A cell without surface is all rock or all air. The surface point that is closest to its middle tells which.
@@ -188,7 +195,7 @@ internal sealed class BouncedLightSurface
     internal static Vector3 Fraction((double X, double Y, double Z) origin, GridPoint anchor) =>
         new((float)(origin.X - anchor.X), (float)(origin.Y - anchor.Y), (float)(origin.Z - anchor.Z));
 
-    private static BouncedLightSurface Write(GridPoint window, int[] bricks, List<int[]> places, Sum[] sums, int count, int length)
+    private static BouncedLightSurface Write(GridPoint window, int[] bricks, List<int[]> places, Sum[] sums, int length)
     {
         var words = new uint[length];
         var occupied = new ulong[WindowCells * WindowCells * 2];

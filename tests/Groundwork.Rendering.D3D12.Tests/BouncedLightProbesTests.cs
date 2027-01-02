@@ -278,6 +278,15 @@ public sealed class BouncedLightProbesTests
         Assert.IsNull(BouncedLightSurface.TryCreate([new(scene.Mesh(), 0, 100)], scene.Origin, 1024));
         Assert.IsNull(BouncedLightSurface.TryCreate([], scene.Origin, 2 << 20));
         Assert.IsEmpty(surface.Changed(scene.Surface()));
+        // What another ground left in the pooled memory does not show.
+        var mesh = BouncedLightScene.Gorge().Mesh();
+        _ = BouncedLightSurface.TryCreate([new(mesh, 0, mesh.Positions.Length / 3)], scene.Origin, 2 << 20);
+        var before = GC.GetAllocatedBytesForCurrentThread();
+        _ = BouncedLightSurface.TryCreate([new(mesh, 0, mesh.Positions.Length / 3)], scene.Origin, 2 << 20);
+        var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+        Console.WriteLine($"BOUNCED LIGHT surface allocates {allocated} bytes");
+        Assert.IsLessThan(6L << 20, allocated);
+        Assert.IsTrue(surface.Words.AsSpan().SequenceEqual(scene.Surface().Words));
     }
 
     [TestMethod]
