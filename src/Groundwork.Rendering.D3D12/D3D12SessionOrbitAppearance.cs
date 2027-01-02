@@ -1,5 +1,6 @@
 using System.Diagnostics.CodeAnalysis;
 using System.Numerics;
+using System.Runtime.InteropServices;
 using Groundwork.Core;
 using Groundwork.Platform.Windows;
 using Groundwork.Voxels;
@@ -96,8 +97,9 @@ public sealed partial class D3D12Renderer
     /// <summary>Builds an orbital mesh with radial normals and per-triangle canonical triplanar mapping.</summary>
     /// <remarks>Supply one authoritative planet-centred position and nonzero material ID per source vertex.
     /// Source positions must be the float projections of those canonical positions. A triangle wider than
-    /// the mapping window keeps its material fallback. Returns false if the mesh cannot fit after vertex
-    /// expansion. Split it along triangle boundaries or use the original untextured mesh in that case.</remarks>
+    /// the mapping window keeps its material fallback. Every triangle gets its own vertices while they fit. A larger
+    /// mesh shares the equal ones. Returns false if it does not fit even then. Split it along triangle boundaries or
+    /// use the original untextured mesh in that case.</remarks>
     public static bool TryBuildOrbitalTerrainMesh(RenderMesh source, ReadOnlySpan<PlanetVector> canonicalPositions,
         ReadOnlySpan<ushort> materialIds, [NotNullWhen(true)] out RenderMesh? mesh)
     {
@@ -107,7 +109,7 @@ public sealed partial class D3D12Renderer
 
         mesh = null;
         var count = source.Indices.Length;
-        if (count == 0 || count > RenderMesh.MaximumVertexCount)
+        if (count == 0)
             return false;
 
         var samples = new OrbitAppearanceSample[canonicalPositions.Length];
@@ -128,6 +130,9 @@ public sealed partial class D3D12Renderer
                 source.Colors.IsEmpty ? uint.MaxValue : source.Colors[vertex]);
         }
 
+        if (count > RenderMesh.MaximumVertexCount)
+            return TryShareOrbitVertices(source, samples, out mesh);
+
         var positions = new Vector3[count];
         var indices = new uint[count];
         var normals = new uint[count];
@@ -137,6 +142,68 @@ public sealed partial class D3D12Renderer
 
         mesh = RenderMesh.CreateWithTerrainNormals(positions, indices, colors, normals, appearance);
         return true;
+    }
+
+    /// <summary>Neighbouring triangles share a vertex where they also share the anchor of their mapping.</summary>
+    private static bool TryShareOrbitVertices(RenderMesh source, OrbitAppearanceSample[] samples, [NotNullWhen(true)] out RenderMesh? mesh)
+    {
+        mesh = null;
+        var triangles = source.Indices;
+        var known = new Dictionary<(uint Vertex, PlanetTriplanarPoint? Anchor), uint>(RenderMesh.MaximumVertexCount);
+        var positions = new List<Vector3>(RenderMesh.MaximumVertexCount);
+        var normals = new List<uint>(RenderMesh.MaximumVertexCount);
+        var colors = new List<uint>(source.Colors.IsEmpty ? 0 : RenderMesh.MaximumVertexCount);
+        var appearance = new List<TerrainAppearanceVertex>(RenderMesh.MaximumVertexCount);
+        var indices = new uint[triangles.Length];
+        Span<uint> order = stackalloc uint[3];
+        for (var triangle = 0; triangle < triangles.Length; triangle += 3)
+        {
+            var a = samples[(int)triangles[triangle]];
+            var b = samples[(int)triangles[triangle + 1]];
+            var c = samples[(int)triangles[triangle + 2]];
+            OrderTerrainMaterialTriangle(order, 0, a.Material, b.Material, c.Material);
+            PlanetTriplanarPoint? anchor = PlanetTriplanarMapping.TryGetTriangleAnchor(a.Point, b.Point, c.Point, out var own)
+                ? SharedOrbitAnchor(own, a.Point, b.Point, c.Point) : null;
+            for (var corner = 0; corner < 3; corner++)
+            {
+                var vertex = triangles[triangle + (int)order[corner]];
+                ref var index = ref CollectionsMarshal.GetValueRefOrAddDefault(known, (vertex, anchor), out var exists);
+                if (!exists)
+                {
+                    if (positions.Count == RenderMesh.MaximumVertexCount)
+                        return false;
+                    index = (uint)positions.Count;
+                    var sample = samples[(int)vertex];
+                    positions.Add(source.Positions[(int)vertex]);
+                    normals.Add(sample.Normal);
+                    if (!source.Colors.IsEmpty)
+                        colors.Add(sample.Color);
+                    appearance.Add(anchor is { } place
+                        ? new(PlanetTriplanarMapping.ToLocalTexels(sample.Point, place), sample.Material | TerrainAppearanceVertex.MappingBit)
+                        : new(Vector3.Zero, sample.Material));
+                }
+                indices[triangle + corner] = index;
+            }
+        }
+
+        mesh = RenderMesh.CreateWithTerrainNormals(CollectionsMarshal.AsSpan(positions), indices, CollectionsMarshal.AsSpan(colors),
+            CollectionsMarshal.AsSpan(normals), CollectionsMarshal.AsSpan(appearance));
+        return true;
+    }
+
+    /// <summary>Anchors of neighbours mostly differ by a few repeats, which the texture does not show. A raster of 32 makes them equal.</summary>
+    private static PlanetTriplanarPoint SharedOrbitAnchor(PlanetTriplanarPoint own, PlanetTriplanarPoint a, PlanetTriplanarPoint b,
+        PlanetTriplanarPoint c)
+    {
+        const long raster = 32, reach = PlanetTriplanarMapping.MaximumLocalTexels / PlanetTriplanarMapping.TexelsPerRepeat - 1;
+        const double metersPerRepeat = PlanetTriplanarMapping.TexelsPerRepeat / (double)PlanetTriplanarMapping.TexelsPerMeter;
+        var (x, y, z) = (Middle(own.X), Middle(own.Y), Middle(own.Z));
+        return Near(a) && Near(b) && Near(c)
+            ? PlanetTriplanarMapping.FromCanonical(new(x * metersPerRepeat, y * metersPerRepeat, z * metersPerRepeat)) : own;
+
+        static long Middle(PlanetTexelAxis axis) => (axis.Repeat & -raster) + raster / 2;
+        static bool Within(PlanetTexelAxis axis, long middle) => axis.Repeat >= middle - reach && axis.Repeat < middle + reach;
+        bool Near(PlanetTriplanarPoint point) => Within(point.X, x) && Within(point.Y, y) && Within(point.Z, z);
     }
 
     private void RecordSessionOrbitPresent(in RenderFrame frame)

@@ -72,6 +72,15 @@ public sealed partial class PresentationSmokeTests
                 Assert.AreEqual(default, Upload(target, textureFixture[target.Reference]));
             var original = SelectCut();
             var unshadowed = Read(24, shadow: false, original);
+            // The option gives the maps exactly the sunlight times pi, and nothing to a picture without a material.
+            var full = Read(24, shadow: false, original, lightScale: .3f, change: light => light with { FullOnMaterials = true });
+            var bright = Read(24, shadow: false, original, lightScale: .3f, change: light => light with { Direct = light.Direct * MathF.PI });
+            var pale = Read(24, shadow: false, original, lightScale: .3f);
+            foreach (var x in new[] { rockX, oreX })
+            {
+                CollectionAssert.AreEqual(bright.ColorAt(x, sampleY).ToArray(), full.ColorAt(x, sampleY).ToArray());
+                Assert.IsGreaterThan(pale.ColorAt(x, sampleY)[1] + 10, full.ColorAt(x, sampleY)[1]);
+            }
             if (materialWitness is not null)
                 materialWitness(Read(24, shadow: false, original, lightScale: .08f));
             Assert.AreEqual(disabled.DepthAt(rockX, sampleY), unshadowed.DepthAt(rockX, sampleY));
@@ -202,7 +211,8 @@ public sealed partial class PresentationSmokeTests
         if (requireDebug)
             AssertCleanDiagnostics(new(gpu.Adapter, gpu.DebugLayerEnabled, gpu.DredEnabled, gpu.FinalDebugSummary, null), true);
 
-        OffscreenFrame Read(double receiverDepth, bool shadow, GpuTerrainMaterialSet? materials = null, Vector3? sun = null, float lightScale = 1)
+        OffscreenFrame Read(double receiverDepth, bool shadow, GpuTerrainMaterialSet? materials = null, Vector3? sun = null, float lightScale = 1,
+            Func<RenderSunlight, RenderSunlight>? change = null)
         {
             var camera = new VolumeCamera(identity, new(0, 0, receiverDepth - 24), -Vector3.UnitZ, Vector3.UnitY,
                 0.65f, 0.1f, 100, Vector4.One, Vector4.Zero)
@@ -210,6 +220,8 @@ public sealed partial class PresentationSmokeTests
                 Sunlight = new(sun ?? Vector3.Normalize(new(1, 0, 1)), new(2.25f * lightScale), new(0.32f * lightScale)),
                 TerrainShadows = shadow,
             };
+            if (change is not null)
+                camera = camera with { Sunlight = change(camera.Sunlight!.Value) };
             Assert.IsTrue(D3D12Renderer.TryCreateVolumeFrame(camera, ++sequence, out var frame));
             gpu.SelectTerrainMaterials(materials, stream);
             return GpuDevice.RenderOffscreen(gpu, width, height, frame);
