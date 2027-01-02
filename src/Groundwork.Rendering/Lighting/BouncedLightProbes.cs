@@ -24,6 +24,8 @@ internal sealed class BouncedLightProbes
     private const float Clearance = 0.2f;
     // A ray from a surface starts this far above it.
     private const float SurfaceLift = 0.25f;
+    // A probe with less than this share of a place between eight does not count. The others give up as much.
+    private const float LeastShare = 0.01f;
     private const int BuriedRays = Rays / 8;
 
     internal uint[] Words { get; } = new uint[Slots * ProbeWords];
@@ -289,6 +291,11 @@ internal sealed class BouncedLightProbes
             for (var index = 0; index < 8; index++)
             {
                 var step = new GridPoint(index & 1, index >> 1 & 1, index >> 2);
+                // A probe across the cell adds next to nothing and need not be read. It fades out, so that no edge shows.
+                var share = ((index & 1) == 0 ? 1 - part.X : part.X) * ((index & 2) == 0 ? 1 - part.Y : part.Y) *
+                    ((index & 4) == 0 ? 1 - part.Z : part.Z) - LeastShare;
+                if (share <= 0)
+                    continue;
                 var probe = first + corner + step;
                 var words = Words.AsSpan(Slot(cascade, probe) * ProbeWords, ProbeWords);
                 var tag = words[7];
@@ -302,16 +309,15 @@ internal sealed class BouncedLightProbes
                 for (var axis = 0; axis < 3; axis++)
                 {
                     var steps = words[6] >> 5 * (2 * axis + (away[axis] < 0 ? 1 : 0)) & 31;
-                    var share = steps == OpenDistance ? 0 : away[axis] * 15.5f / steps;
-                    over += share * share;
+                    var reach = steps == OpenDistance ? 0 : away[axis] * 15.5f / steps;
+                    over += reach * reach;
                 }
                 var seen = Math.Clamp((1.6f - MathF.Sqrt(over)) * 2, 0, 1);
                 // A probe behind the surface lies on the other side of a wall.
                 var toProbe = at - place;
                 var above = Vector3.Dot(toProbe, normal) / MathF.Max(toProbe.Length(), 0.001f);
                 var front = Math.Clamp(above + 0.1f, 0, 1);
-                var weight = ((index & 1) == 0 ? 1 - part.X : part.X) * ((index & 2) == 0 ? 1 - part.Y : part.Y) *
-                    ((index & 4) == 0 ? 1 - part.Z : part.Z) * seen * front;
+                var weight = share * seen * front;
                 if (weight <= 0)
                     continue;
                 for (var side = 0; side < 6; side++)

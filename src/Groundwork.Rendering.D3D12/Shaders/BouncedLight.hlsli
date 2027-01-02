@@ -35,6 +35,7 @@ static const uint BouncedUsable = 0x80000000;
 static const uint BouncedPlaceMask = 0x78007FFF;
 static const uint BouncedOpen = 31;
 static const float BouncedLift = 0.25;
+static const float BouncedLeastShare = 0.01;
 
 uint BouncedSlot(uint cascade, int3 probe)
 {
@@ -97,6 +98,11 @@ float3 SampleBounced(float3 local, float3 normal, float3 even)
         [loop] for (uint index = 0; index < 8; index++)
         {
             int3 neighbor = int3(index & 1, index >> 1 & 1, index >> 2);
+            // A probe across the cell adds next to nothing and need not be read. It fades out, so that no edge shows.
+            float3 linear3 = lerp(1 - part, part, float3(neighbor));
+            float share = linear3.x * linear3.y * linear3.z - BouncedLeastShare;
+            if (share <= 0)
+                continue;
             int3 probe = first + int3(corner) + neighbor;
             uint address = BouncedSlot(cascade, probe) * 32;
             // Two sides of the light, then the open distances and the tag.
@@ -108,13 +114,12 @@ float3 SampleBounced(float3 local, float3 normal, float3 even)
             // Outside the open space around a probe its light does not count.
             float3 away = lifted - at;
             uint3 steps = uint3(last.z >> (away.x < 0 ? 5 : 0), last.z >> (away.y < 0 ? 15 : 10), last.z >> (away.z < 0 ? 25 : 20)) & 31;
-            float3 share = select(steps == BouncedOpen, 0, away * 15.5 / max(float3(steps), 1));
-            float seen = saturate((1.6 - length(share)) * 2);
+            float3 reach = select(steps == BouncedOpen, 0, away * 15.5 / max(float3(steps), 1));
+            float seen = saturate((1.6 - length(reach)) * 2);
             // A probe behind the surface lies on the other side of a wall.
             float3 toProbe = at - place;
             float front = saturate(dot(toProbe, normal) / max(length(toProbe), 0.001) + 0.1);
-            float3 linear3 = lerp(1 - part, part, float3(neighbor));
-            float weight = linear3.x * linear3.y * linear3.z * seen * front;
+            float weight = share * seen * front;
             if (weight <= 0)
                 continue;
             uint4 low = BouncedProbes.Load4(address);
