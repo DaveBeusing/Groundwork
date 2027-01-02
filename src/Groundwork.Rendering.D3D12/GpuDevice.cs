@@ -876,6 +876,7 @@ internal sealed unsafe partial class GpuDevice : IDisposable
         ReleaseVolumeOpticalResources();
         ReleaseRain();
         ReleaseSnowGround();
+        ReleaseLamps();
         ReleaseWater();
         ReleaseAmbientOcclusion();
         ReleaseSceneOutput();
