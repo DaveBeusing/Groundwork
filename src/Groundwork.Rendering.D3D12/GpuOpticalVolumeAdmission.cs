@@ -15,6 +15,8 @@ internal unsafe struct VolumeOpticalAdmission
     internal bool OmitsProps;
     // The immutable globe of the session. Owner, coverage and props stay unset.
     internal bool SessionGlobe;
+    // Every ray to an opaque pixel then crosses the outer shell of the media, so the composite draws it.
+    internal bool OpaqueInsideAtmosphere;
     private fixed uint _words[GpuOpticalRasterCoverage.WordCount];
 
     internal void SetTileWords(ReadOnlySpan<uint> words)
@@ -212,7 +214,8 @@ internal sealed unsafe partial class GpuDevice
             firstRasterTrace, finalRasterTrace, props.HasValue, propOuterRadius);
         if (!any && !foreground) return false;
         admission = new() { Rays = rays, PrefixPlanes = prefixPlanes,
-            Coverage = coverage, Owner = owner, Props = props, OmitsProps = omitsProps };
+            Coverage = coverage, Owner = owner, Props = props, OmitsProps = omitsProps,
+            OpaqueInsideAtmosphere = opaqueRadius < sky.AtmosphereRadiusMeters - reserve };
         admission.SetTileWords(words);
         return true;
 

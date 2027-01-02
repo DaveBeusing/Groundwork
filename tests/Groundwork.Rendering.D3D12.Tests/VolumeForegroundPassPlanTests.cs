@@ -77,6 +77,28 @@ public sealed class VolumeForegroundPassPlanTests
             Near = ShadowPassKind.Disabled, Far = ShadowPassKind.Disabled }, out _));
     }
 
+    // The sky still shows through the composite, so it stays and ends at the finished depth of ground, props and water.
+    [TestMethod]
+    public void CoveredWorldIsDrawnOnceBehindItsOwnSky()
+    {
+        var shape = Shape() with { SceneColor = true, Water = true, CompositeOwnsOpaque = true };
+        Assert.IsTrue(GpuPassPlan.TryCreate(shape, out var plan));
+        Assert.IsNotNull(plan);
+        CollectionAssert.AreEqual(new[] { GpuPassPlan.ForegroundLegacyClear, GpuPassPlan.NearShadow, GpuPassPlan.Clear, GpuPassPlan.Terrain,
+            GpuPassPlan.Props, GpuPassPlan.Water, GpuPassPlan.WaterDepth, GpuPassPlan.ForegroundLegacySky, GpuPassPlan.OpticalComposite,
+            GpuPassPlan.SceneOutput, GpuPassPlan.Copy, GpuPassPlan.Present, GpuPassPlan.Readback },
+            plan.Passes.Select(p => p.Id).ToArray());
+        var world = plan.Resources.Single(r => r.Format == RenderResourceFormat.Rgba16Float).Id;
+        var depth = plan.Resources.Single(r => r.Format == RenderResourceFormat.Depth32Float && r.Extent.Class == RenderExtentClass.FrameTexture).Id;
+        Assert.AreEqual(world, plan.Passes[0].Outputs.Single().Resource, "One clear of the depth is enough.");
+        var sky = plan.Passes.Single(p => p.Id == GpuPassPlan.ForegroundLegacySky);
+        Assert.AreEqual(depth, sky.Inputs.Single().Resource);
+        Assert.AreEqual(world, sky.Outputs.Single().Resource);
+        foreach (var other in new[] { shape with { SceneColor = false, Water = false },
+            shape with { ForegroundWorld = false, Near = ShadowPassKind.Disabled, Far = ShadowPassKind.Disabled } })
+            Assert.IsFalse(GpuPassPlan.TryCreate(other, out _), other.ToString());
+    }
+
     [TestMethod]
     public void WorldForegroundDoesNotRelaxReferenceReplayOrAllowMixedColorModes()
     {

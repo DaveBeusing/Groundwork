@@ -871,8 +871,23 @@ internal sealed unsafe partial class GpuDevice
             return drawn;
         }
 
+        internal void DrawLampShadow(ID3D12GraphicsCommandList* commands, in RenderLampShadow shadow, int face)
+        {
+            var drawn = false;
+            foreach (ref readonly var mesh in _packed.AsSpan())
+            {
+                if (mesh.DrawCount == 0 || !shadow.Reaches(face, mesh.Center, mesh.Extent))
+                    continue;
+                DrawMesh(commands, mesh);
+                drawn = true;
+            }
+            if (drawn)
+                ObserveFurtherBuffers();
+        }
+
         public void Dispose()
         {
+            _owner.ForgetLampShadows(this);
             if (ReferenceEquals(_owner._shadowMesh, this))
                 _owner.InvalidateShadowCache();
             var buffers = _buffers;

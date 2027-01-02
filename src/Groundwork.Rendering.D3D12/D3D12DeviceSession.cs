@@ -143,6 +143,9 @@ public sealed unsafe class D3D12DeviceSession : IDisposable
         GroundTextures,
         Water,
         WaterOptical,
+        WaterColor,
+        SimpleWaterColor,
+        SimpleWaterOptical,
         Rain,
         Snow,
         PropShadow,
@@ -313,7 +316,8 @@ public sealed unsafe class D3D12DeviceSession : IDisposable
                     AtlasPipelineSet.ParallelChart or AtlasPipelineSet.AirOnlyChart or AtlasPipelineSet.PrefilterGraphics or
                     AtlasPipelineSet.SingleDrawRates or AtlasPipelineSet.WaterOptical or AtlasPipelineSet.Snow or
                     AtlasPipelineSet.PropShadowFade or AtlasPipelineSet.PropShadowMask or AtlasPipelineSet.OcclusionOptical or
-                    AtlasPipelineSet.PropReceiverFade or AtlasPipelineSet.NearLightOptical => 0,
+                    AtlasPipelineSet.PropReceiverFade or AtlasPipelineSet.WaterColor or AtlasPipelineSet.SimpleWaterColor or
+                    AtlasPipelineSet.SimpleWaterOptical or AtlasPipelineSet.NearLightOptical => 0,
                 _ => 2,
             };
             for (var i = 0; i < objects.Length; i++)
