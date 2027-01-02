@@ -149,8 +149,8 @@ public sealed partial class PresentationSmokeTests
         Assert.IsTrue(clear!.Passes.Select(pass => pass.Id).SequenceEqual(order.Where(pass => pass != GpuPassPlan.SkyHaze)));
         var haze = order.IndexOf(GpuPassPlan.SkyHaze);
         Assert.AreEqual(haze, order.LastIndexOf(GpuPassPlan.SkyHaze));
-        Assert.AreEqual(foreground ? GpuPassPlan.ForegroundLegacyWaterDepth : GpuPassPlan.WaterDepth, order[haze - 1]);
-        Assert.AreEqual(foreground ? GpuPassPlan.ForegroundLegacySky : GpuPassPlan.Sky, order[haze + 1]);
+        Assert.AreEqual(foreground ? GpuPassPlan.ForegroundWaterCopy : GpuPassPlan.WaterDepth, order[haze - 1]);
+        Assert.AreEqual(foreground ? GpuPassPlan.OpticalComposite : GpuPassPlan.Sky, order[haze + 1]);
         Assert.AreEqual(RenderResourceState.ShaderRead, hazy.Passes[haze].Inputs.Single().State);
 
         // Where the composite covers every opaque pixel, the haze below it would stay hidden.

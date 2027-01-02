@@ -125,6 +125,8 @@ applies one terminal exposure/tone map. Solar scattering is not integrated a
 second time. No opaque shader variants or MRT are needed.
 Transparent/blended, fused, retained, partial-damage, jittered, MSAA and VRS
 routes are outside this profile. Unsupported paths choose Legacy before record.
+[Temporal anti-aliasing](temporal-antialiasing.md) moves the samples only if the caller declares
+`ClearDepthIsSky`. Frames that rely on this proof keep the centres of the pixels.
 The separate direct-sunlit sky approximation also selects Legacy until a matching
 linear variant is qualified. Dormant emission takes the ordinary Legacy route
 without an extra composition pass. The original atmosphere extent is preserved.

@@ -6,6 +6,24 @@ internal sealed unsafe partial class GpuDevice
 {
     // Like the depth of the session globe, but ground fog applies.
     private const float WholeGroundDepthMarker = 3;
+    private bool _compositeOwnsOpaque;
+
+    internal bool DrawsHiddenWorldForTests { get; set; }
+
+    /// <summary>Whether the composite replaces every opaque pixel completely, because each one has a proven distance.
+    /// This is so over the globe and with ground to the horizon. The replayed world then stays hidden and only its sky is
+    /// drawn, which shows through where a clear pixel has no full proof. Elsewhere opaque pixels outside the proof show the replay.</summary>
+    private bool ReadCompositeOwnsOpaque(in RenderFrame frame, D3D12Renderer? owner)
+    {
+        if (!_recordingVolumeForeground || !UsesSceneColor || DrawsHiddenWorldForTests) return false;
+        ref readonly var admission = ref _volumeOpticalAdmission;
+        return admission.SessionGlobe || admission.OpaqueInsideAtmosphere && owner is not null && frame.Scene is { } scene &&
+            owner.TryReadCurrentOpticalCoverage(frame, out var coverage, out var distant) &&
+            ReferenceEquals(coverage, admission.Coverage) && GroundCompletesScene(distant, admission.Rays, scene);
+    }
+
+    private static bool GroundCompletesScene(D3D12Renderer.DistantTerrainBounds? distant, in OpticalRasterRays rays,
+        in RenderScene scene) => distant?.CompletesScene(new(rays.Eye.X, rays.Eye.Y, rays.Eye.Z), scene.FarPlane) == true;
 
     // Ground to the horizon proves every distance, so the composite covers the whole replay below it.
     private bool _foregroundCoversWholeGround;
@@ -31,15 +49,16 @@ internal sealed unsafe partial class GpuDevice
         reason = D3D12VolumeOpticalAdmissionReason.CurrentSourceUnavailable;
         if (!owner.TryReadCurrentOpticalCoverage(frame, out var actual, out var distant) ||
             !ReferenceEquals(actual, coverage)) return false;
+        var completesScene = _foregroundCoversWholeGround = GroundCompletesScene(distant, admission.Rays, scene);
+        // The pass plan already left out the replayed world for the ground that was current then.
+        if (_compositeOwnsOpaque && !completesScene) return false;
         if (distant is not null)
             (fineMin, fineMax) = distant.ExpandForegroundSupport(fineMin, fineMax, scale);
         reason = D3D12VolumeOpticalAdmissionReason.RasterDomainUnsupported;
         if (!GpuOpticalRasterCoverage.TryCreateForegroundDepthBounds(admission.Rays, origin,
                 projection, sky.PlanetRadiusMeters, fineMin, fineMax, target.Width, target.Height,
                 out var depth)) return false;
-        var rays = admission.Rays;
-        _foregroundCoversWholeGround = distant?.CompletesScene(new(rays.Eye.X, rays.Eye.Y, rays.Eye.Z), scene.FarPlane) == true;
-        if (_foregroundCoversWholeGround)
+        if (completesScene)
             depth = new(default, default, new(projection.M33, projection.M43 / sky.PlanetRadiusMeters, WholeGroundDepthMarker, 0),
                 default, default);
         if (sky.GroundFog is { } requested && !GroundFogNativeConstants.IsEmpty(requested))

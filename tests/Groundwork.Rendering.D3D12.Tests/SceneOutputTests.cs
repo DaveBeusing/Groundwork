@@ -262,7 +262,7 @@ public sealed partial class PresentationSmokeTests
     }
 
     private static GpuDevice SceneOutputDevice(D3D12SceneColorOutput? output, ResourceDiagnostics? diagnostics = null,
-        bool twilight = false, bool tilted = false, GpuRetirementTestHooks? hooks = null)
+        bool twilight = false, bool tilted = false, D3D12DeviceSession? session = null, GpuRetirementTestHooks? hooks = null)
     {
         var facing = PackedTerrainNormal.Encode(Vector3.UnitZ);
         var averted = PackedTerrainNormal.Encode(-Vector3.UnitZ);
@@ -273,7 +273,7 @@ public sealed partial class PresentationSmokeTests
             Enumerable.Repeat(uint.MaxValue, 8).ToArray(),
             [facing, facing, facing, facing, averted, averted, averted, averted]);
         var gpu = new GpuDevice(warp: true, enableDebugLayer: true, enableDred: true,
-            region: new([new(mesh, Vector3.Zero)]), resourceDiagnostics: diagnostics, twilightPreview: twilight,
+            region: new([new(mesh, Vector3.Zero)]), session: session, resourceDiagnostics: diagnostics, twilightPreview: twilight,
             skyLookupPrototype: false, skySolarTable: false, sceneColorOutput: output, retirementHooks: hooks);
         AssertPlanetAdapter(gpu.Adapter, true);
         return gpu;

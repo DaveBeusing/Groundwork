@@ -18,6 +18,8 @@ air comes on top.
 - **Samples:** the sky takes eight. Rays shorter than twice the smaller scale height take four, and rays shorter than half of
   it two. Dense air shortens these limits.
 - **Order:** the pass runs after the opaque surfaces and the water, before sky, transparent props, rain and interface.
+  On the foreground route it follows the copy of the water, when the sky of that image is drawn already. It leaves out pixels without a surface.
+  The light of a flash on the ground comes first, so the air dims it.
 - **Clouds and fog:** the foreground composite already integrates the air up to the terrain that it draws. There the pass
   reaches only the pixels outside of the coverage proof. Over the session globe and over ground to the horizon the composite
   owns every surface, and nothing is drawn. The composite takes more samples, so the light of the same air differs by 1 to

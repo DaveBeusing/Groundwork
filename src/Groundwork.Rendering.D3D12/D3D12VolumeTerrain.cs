@@ -41,6 +41,9 @@ public readonly record struct VolumeCamera(VolumeViewIdentity View, PlanetVector
     /// props that cast. Needs <see cref="PropSunlight"/> and <see cref="TerrainShadows"/>.</summary>
     public bool PropReceiveShadows { get; init; }
 
+    /// <summary>Optional wind in the props that have <see cref="D3D12PropAsset.NearWind"/>. Without it every prop stands still.</summary>
+    public RenderWind? PropWind { get; init; }
+
     /// <summary>Adds procedural fine structure to terrain without a material. Needs <see cref="Sunlight"/>.
     /// The opacity of the vertex color sets its strength: 255 is the full structure, 0 none.</summary>
     public bool TerrainGrain { get; init; }
@@ -66,17 +69,40 @@ public readonly record struct VolumeCamera(VolumeViewIdentity View, PlanetVector
     /// <summary>Optional rain around the camera. Only the scene color output draws it.</summary>
     public RenderRain? Rain { get; init; }
 
+    /// <summary>Optional flashes of a storm. Only the scene color output draws them.</summary>
+    public RenderLightning? Lightning { get; init; }
+
+    /// <summary>Optional clouds of smoke. Only the scene color output draws them.</summary>
+    public RenderSmokes? Smokes { get; init; }
+
+    /// <summary>Optional dust, sparks and chips. Only the scene color output draws them.</summary>
+    public RenderParticles? Particles { get; init; }
+
+    /// <summary>Optional jets behind engines. Only the scene color output draws them.</summary>
+    public RenderPlumes? Plumes { get; init; }
+
     /// <summary>Optional sea around the planet. Only the scene color output draws it.</summary>
     public RenderWater? Water { get; init; }
 
     /// <summary>Optional darkening of corners, gaps and contact lines. Only the scene color output draws it.</summary>
     public RenderAmbientOcclusion? AmbientOcclusion { get; init; }
 
+    /// <summary>Optional light between near surfaces. It takes the place of <see cref="AmbientOcclusion"/>. Only the scene color
+    /// output draws it.</summary>
+    public RenderNearLight? NearLight { get; init; }
+
     /// <summary>Optional shade of the cloud layers of <see cref="Sky"/> on terrain and props.</summary>
     public RenderCloudShadows? CloudShadows { get; init; }
 
+    /// <summary>Lamps, fires and other lights near the camera, in metres from the origin of its local frame. They light
+    /// terrain and props, and cast no shadows yet. See <see cref="RenderScene.Lamps"/>.</summary>
+    public ImmutableArray<RenderLamp> Lamps { get; init; }
+
     /// <summary>Optional canonical sky for this volume view.</summary>
     public RenderSky? Sky { get; init; }
+
+    /// <summary>Optional last steps before the display. Only the scene color output runs them.</summary>
+    public RenderImage? Image { get; init; }
 }
 
 /// <summary>Returns packed RGBA8 (red in the low byte), or null to reject the candidate. Terrain is always opaque.
@@ -615,10 +641,16 @@ public sealed partial class D3D12Renderer
             PropEye = new(camera.Position.X, camera.Position.Y, camera.Position.Z),
             Fog = camera.Fog,
             Rain = camera.Rain,
+            Lightning = camera.Lightning,
+            Smokes = camera.Smokes,
+            Particles = camera.Particles,
+            Plumes = camera.Plumes,
             Water = camera.Water,
             AmbientOcclusion = camera.AmbientOcclusion,
+            NearLight = camera.NearLight,
             CloudShadows = camera.Sunlight is { EyeRangeMeters: > 0 } ? null : camera.CloudShadows,
             Sunlight = camera.Sunlight,
+            Lamps = camera.Lamps,
             TerrainMaterial = camera.TerrainMaterial,
             ShadowOrigin = shadows ? new(camera.View.Frame.Origin.X,
                 camera.View.Frame.Origin.Y, camera.View.Frame.Origin.Z) : null,
@@ -626,6 +658,7 @@ public sealed partial class D3D12Renderer
             PropReceiveShadows = shadows && camera.PropReceiveShadows,
             PropSunlight = camera.PropSunlight,
             PropGroundReflectance = camera.PropGroundReflectance,
+            PropWind = camera.PropWind,
             TerrainGrainOffset = camera is { TerrainGrain: true, Sunlight: not null, TerrainMaterial: null }
                 ? GrainOffset(camera.View.Frame.Origin) : null,
             TerrainRock = camera.TerrainRock,
@@ -633,7 +666,7 @@ public sealed partial class D3D12Renderer
             TerrainCliffs = cliffs > 0 && camera is { TerrainGrain: true, Sunlight: { EyeRangeMeters: 0 }, TerrainMaterial: null }
                 ? new((float)camera.View.Frame.Origin.X, (float)camera.View.Frame.Origin.Y, (float)camera.View.Frame.Origin.Z, cliffs)
                 : null,
-        }) { Sky = camera.Sky };
+        }) { Sky = camera.Sky, Image = camera.Image };
         return frame.IsValid;
     }
 

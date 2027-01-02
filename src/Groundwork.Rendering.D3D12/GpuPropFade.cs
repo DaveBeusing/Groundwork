@@ -54,10 +54,20 @@ internal sealed unsafe partial class GpuDevice
         ID3D12RootSignature* preparedRoot = null;
         try
         {
-            preparedRoot = CreateFrameRoot(FrameConstantCount + PropFadeConstantCount, props: true);
-            _propFadePipeline = CreateFramePipeline(preparedRoot, sky: false, props: true, propFade: true);
-            _propFadeRoot = preparedRoot;
-            preparedRoot = null;
+            nint root = 0, pipeline = 0;
+            if (TryAcquirePeers(D3D12DeviceSession.AtlasPipelineSet.PropFade, new(ref root), new(ref pipeline)))
+            {
+                _propFadeRoot = (ID3D12RootSignature*)root;
+                _propFadePipeline = (ID3D12PipelineState*)pipeline;
+            }
+            else
+            {
+                preparedRoot = CreateFrameRoot(FrameConstantCount + PropFadeConstantCount, props: true);
+                _propFadePipeline = CreateFramePipeline(preparedRoot, sky: false, props: true, propFade: true);
+                _propFadeRoot = preparedRoot;
+                preparedRoot = null;
+                RetainPeers(D3D12DeviceSession.AtlasPipelineSet.PropFade, [(nint)_propFadeRoot], [(nint)_propFadePipeline]);
+            }
         }
         catch (GpuNativeException error) when (error.HResult == PipelineOutOfMemory && !IsRemoved)
         {
@@ -155,10 +165,10 @@ internal sealed unsafe partial class GpuDevice
 
     // Draws one bound group whose references have fading runs. Settled runs come first with the bound pipeline.
     private bool TryDrawFadingPropGroup(ID3D12GraphicsCommandList* commands, D3D12PropCells stream, int group, int start, int end,
-        ulong references, uint indexCount, bool useMaterial, in DrawConstants constants, ref bool previousMaterial, out int draws)
+        ulong references, uint indexCount, bool useMaterial, int windAsset, in DrawConstants constants, ref bool previousMaterial, out int draws)
     {
         draws = 0;
-        var pipeline = useMaterial ? _propMaterialFadePipeline : OpaquePropFadePipeline;
+        var pipeline = useMaterial ? _propMaterialFadePipeline : windAsset >= 0 ? WindPropFadePipeline : OpaquePropFadePipeline;
         if (_propFadeSpanCount == 0 || pipeline == null) return false;
         // Groups are drawn in table order, but a skipped group leaves its spans behind and a replay starts again.
         var all = _propFadeSpans.AsSpan(0, _propFadeSpanCount);
@@ -186,10 +196,10 @@ internal sealed unsafe partial class GpuDevice
                 commands->SetGraphicsRoot32BitConstants(0, PropMaterialConstantCount, data, 0);
             BindPropMaterialInputs(commands, payload, references);
         }
-        else
+        else if (windAsset < 0) // The fade pipeline of moving props shares their root.
         {
             if (_propsReceive)
-                BindPropReceiver(commands);
+                BindPropReceiver(commands, _propReceiverRoot);
             else
                 commands->SetGraphicsRootSignature(_propFadeRoot);
             fixed (DrawConstants* data = &constants)
