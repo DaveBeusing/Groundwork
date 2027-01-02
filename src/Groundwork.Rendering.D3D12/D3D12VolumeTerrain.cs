@@ -75,17 +75,27 @@ public readonly record struct VolumeCamera(VolumeViewIdentity View, PlanetVector
     /// <summary>Optional clouds of smoke. Only the scene color output draws them.</summary>
     public RenderSmokes? Smokes { get; init; }
 
+    /// <summary>Optional dust, sparks and chips. Only the scene color output draws them.</summary>
+    public RenderParticles? Particles { get; init; }
+
     /// <summary>Optional sea around the planet. Only the scene color output draws it.</summary>
     public RenderWater? Water { get; init; }
 
     /// <summary>Optional darkening of corners, gaps and contact lines. Only the scene color output draws it.</summary>
     public RenderAmbientOcclusion? AmbientOcclusion { get; init; }
 
+    /// <summary>Optional light between near surfaces. It takes the place of <see cref="AmbientOcclusion"/>. Only the scene color
+    /// output draws it.</summary>
+    public RenderNearLight? NearLight { get; init; }
+
     /// <summary>Optional shade of the cloud layers of <see cref="Sky"/> on terrain and props.</summary>
     public RenderCloudShadows? CloudShadows { get; init; }
 
     /// <summary>Optional canonical sky for this volume view.</summary>
     public RenderSky? Sky { get; init; }
+
+    /// <summary>Optional last steps before the display. Only the scene color output runs them.</summary>
+    public RenderImage? Image { get; init; }
 }
 
 /// <summary>Returns packed RGBA8 (red in the low byte), or null to reject the candidate. Terrain is always opaque.
@@ -626,8 +636,10 @@ public sealed partial class D3D12Renderer
             Rain = camera.Rain,
             Lightning = camera.Lightning,
             Smokes = camera.Smokes,
+            Particles = camera.Particles,
             Water = camera.Water,
             AmbientOcclusion = camera.AmbientOcclusion,
+            NearLight = camera.NearLight,
             CloudShadows = camera.Sunlight is { EyeRangeMeters: > 0 } ? null : camera.CloudShadows,
             Sunlight = camera.Sunlight,
             TerrainMaterial = camera.TerrainMaterial,
@@ -645,7 +657,7 @@ public sealed partial class D3D12Renderer
             TerrainCliffs = cliffs > 0 && camera is { TerrainGrain: true, Sunlight: { EyeRangeMeters: 0 }, TerrainMaterial: null }
                 ? new((float)camera.View.Frame.Origin.X, (float)camera.View.Frame.Origin.Y, (float)camera.View.Frame.Origin.Z, cliffs)
                 : null,
-        }) { Sky = camera.Sky };
+        }) { Sky = camera.Sky, Image = camera.Image };
         return frame.IsValid;
     }
 

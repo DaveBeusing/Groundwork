@@ -30,5 +30,6 @@ public sealed class RenderLakes
     }
 
     public int Count => _lakes.Length;
+    internal ReadOnlySpan<RenderLake> All => _lakes;
     public RenderLake this[int index] => _lakes[index];
 }

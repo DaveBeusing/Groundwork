@@ -681,8 +681,18 @@ internal sealed unsafe partial class GpuDevice
             _propFreePayloads[i] = payloadRecords - i - 1;
         _propReferences = new PropReference[stream.Limits.ResidentInstances];
         _propWrittenReferences = new PropReference[stream.Limits.ResidentInstances];
-        _propRoot = CreateFrameRoot(FrameConstantCount, props: true);
-        _propPipeline = CreateFramePipeline(_propRoot, sky: false, props: true);
+        nint root = 0, pipeline = 0;
+        if (TryAcquirePeers(D3D12DeviceSession.AtlasPipelineSet.Props, new(ref root), new(ref pipeline)))
+        {
+            _propRoot = (ID3D12RootSignature*)root;
+            _propPipeline = (ID3D12PipelineState*)pipeline;
+        }
+        else
+        {
+            _propRoot = CreateFrameRoot(FrameConstantCount, props: true);
+            _propPipeline = CreateFramePipeline(_propRoot, sky: false, props: true);
+            RetainPeers(D3D12DeviceSession.AtlasPipelineSet.Props, [(nint)_propRoot], [(nint)_propPipeline]);
+        }
         if (stream.HasTransparentAssets)
             _transparentPropPipeline = CreateFramePipeline(_propRoot, sky: false, props: true, translucent: true);
         InitializePropFade(stream);

@@ -65,6 +65,7 @@ internal sealed unsafe partial class GpuDevice : IDisposable
             throw new ArgumentOutOfRangeException(nameof(sceneColorOutput));
 
         _sceneColorOutput = sceneColorOutput;
+        TemporalAntialiasingEnabledForTests = sceneColorOutput is { TemporalAntialiasing: true };
         _pipelineTrace = pipelineTrace;
         // These routes write display values. Their requests keep the existing reported fallback while
         // the scene output owns the single tone mapping. The volume optical routes write linear radiance.
@@ -175,6 +176,7 @@ internal sealed unsafe partial class GpuDevice : IDisposable
                 frame.Initialize(_device);
             _session?.Retain(_device, _queue, Adapter);
             PrepareGroundTextures(groundTextures);
+            RetainTerrainPipelines();
             PrewarmFusedColorPipelines();
             _retirementHooks?.AfterDeviceInitialize?.Invoke(this);
         }
@@ -231,6 +233,8 @@ internal sealed unsafe partial class GpuDevice : IDisposable
             ReleaseVolumeOpticalTarget();
             ReleaseSceneColorTarget();
             ReleaseOcclusionTarget();
+            ReleaseNearLightTarget();
+            ReleaseTemporalImages();
             ReleaseObservedResource(_depth);
             _depth = null;
             _depthWidth = 0;
@@ -372,12 +376,14 @@ internal sealed unsafe partial class GpuDevice : IDisposable
         var water = PrepareWater(frame);
         _recordingCloudShadow = PrepareCloudShadow(frame);
         PreparePropWind(frame.Scene);
+        PrepareImageEffects(sceneTarget, frame);
         if (frame.Scene is { } propShadowScene)
         {
             shadowCpu = BeginShadowCpuScope();
             shadows = SelectPropShadows(shadows, propShadowScene);
             EndShadowCpuScope(shadowCpu);
         }
+        _recordingNearLight = PrepareNearLight(sceneTarget, frame);
         var shape = new GpuPassShape(sceneTarget.Width, sceneTarget.Height,
             frame.Scene.HasValue ? ActiveMeshGeometry?.PackedBytes ?? checked((int)(VertexCount * VertexStride)) : 0,
             frame.Scene.HasValue, frame.Sky.HasValue,
@@ -391,15 +397,18 @@ internal sealed unsafe partial class GpuDevice : IDisposable
             SkyInitializesColor: !_recordingOptical && _skyInitializesColor && frame.Scene is null && frame.Sky.HasValue && subsequent is null,
             PropMaterialConstants: hasProps && FramePropMaterialAddress != 0, Optical: _recordingOptical,
             VolumeOptical: _recordingVolumeOptical && !_recordingVolumeForeground, ForegroundReplay: _recordingForegroundReplay,
-            ForegroundWorld: _recordingVolumeForeground, SceneColor: UsesSceneColor, AmbientOcclusion: PrepareAmbientOcclusion(frame),
+            ForegroundWorld: _recordingVolumeForeground, SceneColor: UsesSceneColor, AmbientOcclusion: _recordingNearLight || PrepareAmbientOcclusion(frame),
             OutputWidth: target.Width, OutputHeight: target.Height, Rain: PrepareRain(frame),
             Water: water == WaterView.Surface, Underwater: water == WaterView.Underwater,
             CompositeOwnsOpaque: CompositeOwnsOpaque,
             PropShadows: shadows.Props is not null,
             PropsReceiveShadows: hasProps && shadows.Constants.Enabled && ReceivesPropShadows(frame.Scene!.Value),
+            TemporalAntialiasing: PrepareTemporalAntialiasing(sceneTarget, frame, subsequent.HasValue), ImageExposure: RecordsImageExposure, ImageGlow: RecordsImageGlow,
             UserInterface: PrepareInterface(),
             Lightning: PrepareLightning(frame),
-            Smoke: PrepareSmoke(frame, sceneTarget));
+            Smoke: PrepareSmoke(frame, sceneTarget),
+            NearLight: _recordingNearLight,
+            Particles: PrepareParticles(frame));
         // An interface covers the scene, so its buffer is no source for the next frame.
         var reusableColor = _recordingOptical || UsesSceneColor || shape.UserInterface ? null : ReusableAtlasColor(target, frame, shape, damageReadbackForTests);
         // A rebuilt cascade must run even when a physical back buffer still
@@ -578,6 +587,8 @@ internal sealed unsafe partial class GpuDevice : IDisposable
                             context.Retirement = next;
                             _nextFrame = (_nextFrame + 1) % _frames.Length;
                             PublishTemporalClouds();
+                            PublishTemporalAntialiasing();
+                            PublishImageEffects();
                             PublishCloudNoise();
                             PublishSmoke();
                             var recordedProps = _propAdmissionPrepared && _propReportReady && _propFrameStream == reusableColor?.Props?.Stream;
@@ -594,6 +605,7 @@ internal sealed unsafe partial class GpuDevice : IDisposable
                                 ? reusableColor : null;
                             PublishInterface(next);
                             PublishShadows(shadows);
+                            PublishParticles();
                             PublishShadowCpuMeasurement(frame.Sequence);
                             PublishOrbitalCapture(target, next);
                             submitted = true;
@@ -883,10 +895,13 @@ internal sealed unsafe partial class GpuDevice : IDisposable
         ReleaseLightning();
         ReleaseSmoke();
         ReleaseRain();
+        ReleaseParticles();
         ReleaseSnowGround();
         ReleaseGroundTextures();
         ReleaseWater();
         ReleaseAmbientOcclusion();
+        ReleaseNearLight();
+        ReleaseTemporalAntialiasing();
         ReleaseSceneOutput();
         ReleaseInterface();
         Release(_fence);
