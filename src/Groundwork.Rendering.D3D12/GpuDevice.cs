@@ -407,7 +407,8 @@ internal sealed unsafe partial class GpuDevice : IDisposable
             UserInterface: PrepareInterface(),
             Lightning: PrepareLightning(frame),
             Smoke: PrepareSmoke(frame, sceneTarget),
-            NearLight: _recordingNearLight);
+            NearLight: _recordingNearLight,
+            Particles: PrepareParticles(frame));
         // An interface covers the scene, so its buffer is no source for the next frame.
         var reusableColor = _recordingOptical || UsesSceneColor || shape.UserInterface ? null : ReusableAtlasColor(target, frame, shape, damageReadbackForTests);
         // A rebuilt cascade must run even when a physical back buffer still
@@ -604,6 +605,7 @@ internal sealed unsafe partial class GpuDevice : IDisposable
                                 ? reusableColor : null;
                             PublishInterface(next);
                             PublishShadows(shadows);
+                            PublishParticles();
                             PublishShadowCpuMeasurement(frame.Sequence);
                             PublishOrbitalCapture(target, next);
                             submitted = true;
@@ -893,6 +895,7 @@ internal sealed unsafe partial class GpuDevice : IDisposable
         ReleaseLightning();
         ReleaseSmoke();
         ReleaseRain();
+        ReleaseParticles();
         ReleaseSnowGround();
         ReleaseGroundTextures();
         ReleaseWater();

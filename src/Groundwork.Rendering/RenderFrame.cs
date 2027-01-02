@@ -79,6 +79,9 @@ public readonly record struct RenderScene(
     /// <summary>Optional flashes of a storm. Only the scene color output draws them.</summary>
     public RenderLightning? Lightning { get; init; }
 
+    /// <summary>Optional dust, sparks and chips. Only the scene color output draws them.</summary>
+    public RenderParticles? Particles { get; init; }
+
     /// <summary>Optional sea around the planet. Only the scene color output draws it.</summary>
     public RenderWater? Water { get; init; }
 

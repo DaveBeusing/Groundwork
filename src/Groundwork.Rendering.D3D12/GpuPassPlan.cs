@@ -16,7 +16,7 @@ internal readonly record struct GpuPassShape(
     bool Water = false, bool Underwater = false, bool CompositeOwnsOpaque = false,
     bool PropShadows = false, bool PropsReceiveShadows = false, bool TemporalAntialiasing = false,
     bool ImageExposure = false, bool ImageGlow = false, bool UserInterface = false,
-    bool PresentedScene = false, bool Lightning = false, bool Smoke = false, bool NearLight = false);
+    bool PresentedScene = false, bool Lightning = false, bool Smoke = false, bool NearLight = false, bool Particles = false);
 
 /// <summary>Portable declarations for the existing recorder. Native bindings stay with the queue owner.</summary>
 internal static class GpuPassPlan
@@ -31,7 +31,7 @@ internal static class GpuPassPlan
     internal static readonly RenderPassId Copy = new(8);
     internal static readonly RenderPassId Present = new(9);
     internal static readonly RenderPassId Readback = new(10);
-    internal const int LastPassId = 35;
+    internal const int LastPassId = 36;
     internal static readonly RenderPassId TransparentProps = new(11);
     internal static readonly RenderPassId DepthClear = new(12);
     internal static readonly RenderPassId OpaqueWithSky = new(13);
@@ -57,6 +57,7 @@ internal static class GpuPassPlan
     internal static readonly RenderPassId TemporalCopy = new(33);
     internal static readonly RenderPassId ImageExposure = new(34);
     internal static readonly RenderPassId ImageGlow = new(35);
+    internal static readonly RenderPassId Particles = new(36);
     private static readonly RenderSubresourceRange Whole = new(0, 1);
     private static readonly RenderResourceId Color = new(1, 1);
     private static readonly RenderResourceId Depth = new(2, 1);
@@ -99,7 +100,7 @@ internal static class GpuPassPlan
             shape.PreserveColor && (!shape.Present || !shape.Scene || shape.FollowOn || shape.Props ||
                 shape.Sky && !shape.SkyReplacesColorClear) ||
             shape.SceneColor && (shape.Optical && !shape.VolumeOptical && !shape.ForegroundWorld || shape.PreserveColor || shape.SkyReplacesColorClear) ||
-            (shape.Rain || shape.Water || shape.Underwater || shape.Lightning || shape.Smoke || shape.AmbientOcclusion || shape.TemporalAntialiasing) && (!shape.SceneColor || !shape.Scene) || shape.Water && shape.Underwater ||
+            (shape.Rain || shape.Water || shape.Underwater || shape.Lightning || shape.Smoke || shape.AmbientOcclusion || shape.TemporalAntialiasing || shape.Particles) && (!shape.SceneColor || !shape.Scene) || shape.Water && shape.Underwater ||
             shape.NearLight && !shape.AmbientOcclusion || shape.TemporalAntialiasing && shape.FollowOn ||
             (shape.ImageExposure || shape.ImageGlow) && !shape.SceneColor ||
             shape.UserInterface && shape.PreserveColor ||
@@ -177,7 +178,7 @@ internal static class GpuPassPlan
         if (!shape.PresentedScene || shape.Readback)
             resources.Add(Import(Depth, RenderResourceFormat.Depth32Float, extent,
                 RenderResourceUsage.DepthAttachment | (shape.Optical || shape.Water || shape.Underwater || shape.Lightning || shape.Smoke || shape.AmbientOcclusion ||
-                    shape.TemporalAntialiasing ? RenderResourceUsage.ShaderRead : RenderResourceUsage.None) |
+                    shape.TemporalAntialiasing || shape.Particles ? RenderResourceUsage.ShaderRead : RenderResourceUsage.None) |
                     (shape.Readback ? RenderResourceUsage.CopySource : RenderResourceUsage.None),
                 RenderResourceState.DepthWrite, initialized: shape.PresentedScene));
         if (shape.GeometryBytes > 0)
@@ -353,6 +354,10 @@ internal static class GpuPassPlan
         // The flash finds the ground by its depth. Rain in front of it takes the same light.
         if (shape.Lightning)
             Add(Lightning, [Input(Depth, RenderResourceState.ShaderRead)],
+                [Output(SceneColor, RenderResourceState.ColorAttachment, RenderLoadAction.Load)]);
+        // Parts end at the depth of the scene, and they bounce off it.
+        if (shape.Particles)
+            Add(Particles, [Input(Depth, RenderResourceState.ShaderRead)],
                 [Output(SceneColor, RenderResourceState.ColorAttachment, RenderLoadAction.Load)]);
         if (shape.Rain)
             Add(Rain, [Input(Depth, RenderResourceState.DepthRead)],
