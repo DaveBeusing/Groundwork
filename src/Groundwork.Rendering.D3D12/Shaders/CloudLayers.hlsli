@@ -217,7 +217,8 @@ float CloudLayerDensity(CloudLayerConstants stack, CloudColumnView view, uint la
         float3 cells = CloudChart(stack, layer, position * shell.w);
         direction = normalize(direction + detail / (shell.w * radius) * (0.07 * CloudWave(cells.yzx * 2) + 0.035 * CloudWave(cells.zxy * 5)));
     }
-    float column = CloudColumnMap.SampleLevel(CloudColumnSampler, CloudColumnPlace(view, direction), 0)[layer];
+    // A mask takes the channel. An index would put the texel into indexed memory for every sample of a loop over the layers.
+    float column = dot(CloudColumnMap.SampleLevel(CloudColumnSampler, CloudColumnPlace(view, direction), 0), float4(layer == uint4(0, 1, 2, 3)));
     float closed = CloudSmooth((coverage - 0.55) / 0.45);
     float relief = CloudRelief(stack.Shape[layer], closed);
     float excess = CloudUniform(column) - 1 + CloudArea(stack.Shape[layer], relief);
@@ -280,8 +281,7 @@ float CloudLayerDensity(CloudLayerConstants stack, CloudColumnView view, uint la
 float CloudLayersExtinction(CloudLayerConstants stack, CloudColumnView view, float3 position, uint carving, float level)
 {
     float sum = 0;
-    // The composites hold this three times. Three copies for the layers each would take too long to compile. WARP loses its
-    // device with them in the trace of globe ground.
+    // The composites hold this three times. Three copies for the layers each would take too long to compile.
 #if defined(TEMPORAL_CLOUD_TRACE) && !defined(TEMPORAL_GROUND)
     [unroll]
 #else
