@@ -26,6 +26,26 @@ of it, and it fades with distance like the grain. Ledges fade earlier than the t
 their beds, and veins turn into their mean color. It repeats after 256 m too. The
 code stands alone in `TerrainRock.hlsli`.
 
+**Cliffs.** `VolumeCamera.TerrainCliffRadiusMeters` gives steep ground a structure
+that is visible from 200 m to some kilometres, where the grain has faded out. It holds the
+radius of the planet at the foot of its mountains. Zero, the default, adds nothing.
+
+- Ribs of 43 and 11 m with gullies between them follow the fall line.
+- Beds of 19 and 5.5 m differ in tone and end in ledges. They follow the height with a
+  dip of six degrees, and the ribs bend them. Ledges show in some parts of a wall only.
+- Broken faces of about 8 and 3 m each have one tilt and one tone. They are the cells of two
+  nested lattices, bent by noise, so their edges are sharp like those of real rock.
+
+The structure begins where the surface is 32 degrees steep and is complete at 57 degrees. Level
+ground stays as it is and costs one comparison. The strength of the vertex color scales
+it like the grain. Ribs and ledges fade out between four and 1.3
+pixels, and the broken faces with their hard edges between four and two. The ribs and faces repeat after 2,048 m,
+and the tones of the beds after 128 beds.
+The normal and the tone change, but no outline, shadow or collision. A light at the eye shows no cliffs.
+A planet may have a radius of at most 65,536 m, because the shader needs the distance
+to its center in single precision. The code stands alone in `TerrainCliffs.hlsli`. A caller with a
+structure of its own passes a larger footprint to leave out the small parts.
+
 **Strength.** The opacity of the vertex color scales the tilt and the brightness
 of all layers. 255 gives the full structure, 0 leaves the surface smooth and
 skips all layers. A terrain color policy can keep snow and sand smoother than
@@ -56,6 +76,7 @@ It has no shadows, neither of terrain nor of clouds. Materials take it as parall
 **Transport.** The lane that selects the route also carries the rock option and
 the range in whole metres. With a range, the direction holds the place of the
 lamp. The offset uses three unused constants of the untextured terrain shader.
+With cliffs they hold the whole origin, and the opacity of the tint holds the radius.
 The root signature, the pipelines and the vertex format stay the same. The noise needs no texture and no buffer.
 
 On the reference machine the earlier noise with eight corners took 0.19 ms for the
@@ -65,3 +86,6 @@ terrain pass whose ground fills the screen. The foreground route draws the
 terrain twice, so a frame pays it twice. `benchmarks/Measure-OpticalEffects.ps1`
 shows it as `terrainUs` of `ground-grain` minus `ground`. `ground-rock` adds beds,
 cracks and veins. Its proposed limit is 0.30 ms for the same pass, grain included.
+`layers-cliffs` minus `layers-grain` shows the cliffs in the same way, with a wall that
+fills the screen and all parts visible. It is not measured on the reference machine yet. The
+proposed limit is 0.30 ms. Cliffs stay off by default.
