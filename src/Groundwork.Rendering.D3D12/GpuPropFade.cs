@@ -54,10 +54,20 @@ internal sealed unsafe partial class GpuDevice
         ID3D12RootSignature* preparedRoot = null;
         try
         {
-            preparedRoot = CreateFrameRoot(FrameConstantCount + PropFadeConstantCount, props: true);
-            _propFadePipeline = CreateFramePipeline(preparedRoot, sky: false, props: true, propFade: true);
-            _propFadeRoot = preparedRoot;
-            preparedRoot = null;
+            nint root = 0, pipeline = 0;
+            if (TryAcquirePeers(D3D12DeviceSession.AtlasPipelineSet.PropFade, new(ref root), new(ref pipeline)))
+            {
+                _propFadeRoot = (ID3D12RootSignature*)root;
+                _propFadePipeline = (ID3D12PipelineState*)pipeline;
+            }
+            else
+            {
+                preparedRoot = CreateFrameRoot(FrameConstantCount + PropFadeConstantCount, props: true);
+                _propFadePipeline = CreateFramePipeline(preparedRoot, sky: false, props: true, propFade: true);
+                _propFadeRoot = preparedRoot;
+                preparedRoot = null;
+                RetainPeers(D3D12DeviceSession.AtlasPipelineSet.PropFade, [(nint)_propFadeRoot], [(nint)_propFadePipeline]);
+            }
         }
         catch (GpuNativeException error) when (error.HResult == PipelineOutOfMemory && !IsRemoved)
         {

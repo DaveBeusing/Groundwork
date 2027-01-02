@@ -173,6 +173,7 @@ internal sealed unsafe partial class GpuDevice : IDisposable
             foreach (var frame in _frames)
                 frame.Initialize(_device);
             _session?.Retain(_device, _queue, Adapter);
+            RetainTerrainPipelines();
             PrewarmFusedColorPipelines();
             _retirementHooks?.AfterDeviceInitialize?.Invoke(this);
         }

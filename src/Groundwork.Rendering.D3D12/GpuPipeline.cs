@@ -35,9 +35,26 @@ internal sealed unsafe partial class GpuDevice
 
     private void CreatePipeline()
     {
+        nint root = 0;
+        Span<nint> pipelines = stackalloc nint[2];
+        if (TryAcquirePeers(D3D12DeviceSession.AtlasPipelineSet.Terrain, new(ref root), pipelines))
+        {
+            _root = (ID3D12RootSignature*)root;
+            _pipeline = (ID3D12PipelineState*)pipelines[0];
+            _normalPipeline = (ID3D12PipelineState*)pipelines[1];
+            return;
+        }
         _root = CreateFrameRoot(FrameConstantCount, snowGround: true);
         _pipeline = CreateFramePipeline(_root, sky: false);
         _normalPipeline = CreateFramePipeline(_root, sky: false, normals: true);
+        RetainTerrainPipelines();
+    }
+
+    // The first renderer creates its pipelines before the session knows the device, so it calls this again afterwards.
+    private void RetainTerrainPipelines()
+    {
+        if (TerrainPipelineReadyForTests)
+            RetainPeers(D3D12DeviceSession.AtlasPipelineSet.Terrain, [(nint)_root], [(nint)_pipeline, (nint)_normalPipeline]);
     }
 
     private bool TryPrepareTerrainPbr(RenderScene? scene, bool shadows)

@@ -243,7 +243,7 @@ public sealed partial class PresentationSmokeTests
         private readonly uint _key;
         private readonly bool _debug;
         private ulong _revision, _sequence;
-        internal PropUvFixture(bool warp, uint key = 65_537, Quaternion? rotation = null, float handedness = 1, bool alphaMaskRequired = false, bool varyingMaskUvs = false, bool followingOpaque = false, bool includeLeadingMask = true, bool propMipTailPreview = false, float mipUvScale = 1, bool foregroundReference = false, bool transparent = false, GpuRetirementTestHooks? hooks = null, D3D12SceneColorOutput? sceneColorOutput = null, D3D12PropFade fade = default, RenderMeshRegion? terrain = null, bool castsShadow = false, Func<Guid, D3D12PropCells>? cells = null, bool debug = true, D3D12DeviceSession? session = null, D3D12PipelineTrace? trace = null)
+        internal PropUvFixture(bool warp, uint key = 65_537, Quaternion? rotation = null, float handedness = 1, bool alphaMaskRequired = false, bool varyingMaskUvs = false, bool followingOpaque = false, bool includeLeadingMask = true, bool propMipTailPreview = false, float mipUvScale = 1, bool foregroundReference = false, bool transparent = false, GpuRetirementTestHooks? hooks = null, D3D12SceneColorOutput? sceneColorOutput = null, D3D12PropFade fade = default, RenderMeshRegion? terrain = null, bool castsShadow = false, Func<Guid, D3D12PropCells>? cells = null, bool debug = true, D3D12DeviceSession? session = null, D3D12PipelineTrace? trace = null, bool volumeForeground = false)
         {
             _key = key;
             _view = new(Guid.NewGuid(), _identity, 1, 1);
@@ -283,11 +283,12 @@ public sealed partial class PresentationSmokeTests
                 : [new(0, 0, Vector3.Zero, rotation ?? Quaternion.Identity, 1, uint.MaxValue)];
             Assert.AreEqual(PropCellResult.Accepted, Props.TryStage(request, new(0, foregroundReference ? 4396 : 0, -5), placements));
             Gpu = new(warp, enableDebugLayer: true, enableDred: true,
-                twilightPreview: foregroundReference ? true : null, opticalPreview: foregroundReference ? true : null,
+                twilightPreview: foregroundReference || volumeForeground ? true : null, opticalPreview: foregroundReference || volumeForeground ? true : null,
                 skySolarTable: foregroundReference ? false : null, fuseTerrainSky: foregroundReference ? false : null,
                 region: terrain ?? new([new(RenderMesh.Create([], []), Vector3.Zero)]),
                 retirementHooks: hooks ?? new(SignalFailure: (device, _) => { var pending = DuringSignal; DuringSignal = null; pending?.Invoke(device); return null; }),
-                propMipTailPreview: propMipTailPreview, sceneColorOutput: sceneColorOutput, session: session, pipelineTrace: trace);
+                propMipTailPreview: propMipTailPreview, sceneColorOutput: sceneColorOutput, session: session, pipelineTrace: trace,
+                volumeForegroundOpticalPreview: volumeForeground);
             AssertPlanetAdapter(Gpu.Adapter, warp);
             Assert.IsTrue(Gpu.DredEnabled);
             Gpu.PropStream = Props;

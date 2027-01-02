@@ -34,9 +34,51 @@ internal sealed unsafe partial class GpuDevice
             _opticalPipelinesAvailable = false;
             return original;
         }
+        return RegisterOpticalPeer(original, peer);
+    }
+
+    // Session pipelines with an optical peer. Both formats of the pair follow from these options.
+    private D3D12DeviceSession? PeerSession => _opticalEnabled && !_volumeOpticalOnly ? SceneColorSession : null;
+
+    /// <summary>Takes root signatures, and then pairs of a pipeline and its optical peer, from the last renderer of the session.
+    /// The registry owns each pair, and the destination gets the pipeline of the current mode.</summary>
+    private bool TryAcquirePeers(D3D12DeviceSession.AtlasPipelineSet set, Span<nint> roots, Span<nint> pipelines)
+    {
+        if (_opticalPipelinePeers.Count + pipelines.Length > OpticalPipelineLimit)
+            return false;
+        Span<nint> objects = stackalloc nint[roots.Length + 2 * pipelines.Length];
+        if (PeerSession?.TryAcquireAtlasPipelines(_device, set, objects) != true)
+            return false;
+        objects[..roots.Length].CopyTo(roots);
+        for (var index = 0; index < pipelines.Length; index++)
+            pipelines[index] = (nint)RegisterOpticalPeer((ID3D12PipelineState*)objects[roots.Length + 2 * index],
+                (ID3D12PipelineState*)objects[roots.Length + 2 * index + 1]);
+        return true;
+    }
+
+    /// <summary>Leaves the same objects to the session. A pipeline without a peer keeps the whole set with this renderer.</summary>
+    private void RetainPeers(D3D12DeviceSession.AtlasPipelineSet set, ReadOnlySpan<nint> roots, ReadOnlySpan<nint> pipelines)
+    {
+        if (PeerSession is not { } session)
+            return;
+        Span<nint> objects = stackalloc nint[roots.Length + 2 * pipelines.Length];
+        roots.CopyTo(objects);
+        for (var index = 0; index < pipelines.Length; index++)
+        {
+            var original = _opticalPipelineOriginals.GetValueOrDefault(pipelines[index], pipelines[index]);
+            if (!_opticalPipelinePeers.TryGetValue(original, out var peer))
+                return;
+            objects[roots.Length + 2 * index] = original;
+            objects[roots.Length + 2 * index + 1] = peer;
+        }
+        session.RetainAtlasPipelines(_device, set, objects);
+    }
+
+    // The registry owns both references of the caller. Owning fields receive a separate reference.
+    private ID3D12PipelineState* RegisterOpticalPeer(ID3D12PipelineState* original, ID3D12PipelineState* peer)
+    {
         _opticalPipelinePeers.Add((nint)original, (nint)peer);
         _opticalPipelineOriginals.Add((nint)peer, (nint)original);
-        // The registry owns both creation references. Owning fields receive a separate reference.
         var selected = _recordingOptical && (!_recordingVolumeOptical || _recordingVolumeForeground) ? peer : original;
         selected->AddRef();
         return selected;

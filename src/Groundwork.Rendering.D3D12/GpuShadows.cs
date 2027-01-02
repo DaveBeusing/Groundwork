@@ -26,6 +26,30 @@ internal sealed unsafe partial class GpuDevice
     private long _shadowCpuAllocated;
     internal ulong RecordedShadowPasses { get; private set; }
 
+    private void PrepareShadowPipelines()
+    {
+        Span<nint> roots = stackalloc nint[2];
+        Span<nint> pipelines = stackalloc nint[2];
+        if (TryAcquirePeers(D3D12DeviceSession.AtlasPipelineSet.TerrainShadow, roots, pipelines))
+        {
+            _shadowDepthRoot = (ID3D12RootSignature*)roots[0];
+            _shadowColorRoot = (ID3D12RootSignature*)roots[1];
+            _shadowColorPipeline = (ID3D12PipelineState*)pipelines[0];
+            _shadowNormalPipeline = (ID3D12PipelineState*)pipelines[1];
+        }
+        else
+        {
+            _shadowDepthRoot = CreateFrameRoot(16);
+            _shadowColorRoot = CreateFrameRoot(60, shadow: true, snowGround: true);
+            _shadowColorPipeline = CreateFramePipeline(_shadowColorRoot, sky: false, shadow: true);
+            _shadowNormalPipeline = CreateFramePipeline(_shadowColorRoot, sky: false, normals: true, shadow: true);
+            RetainPeers(D3D12DeviceSession.AtlasPipelineSet.TerrainShadow, [(nint)_shadowDepthRoot, (nint)_shadowColorRoot],
+                [(nint)_shadowColorPipeline, (nint)_shadowNormalPipeline]);
+        }
+        // The depth pipeline has no color target, so it is the only one without a peer and without a pixel shader.
+        _shadowDepthPipeline = CreateFramePipeline(_shadowDepthRoot, sky: false, depthOnly: true);
+    }
+
     private void InitializeShadows()
     {
         if (_shadowReady)
@@ -38,11 +62,7 @@ internal sealed unsafe partial class GpuDevice
             throw new InvalidOperationException("The shadow depth allocation exceeds the WP15 budget.");
         _nearShadow = CreateMap(0);
         _farShadow = CreateMap(1);
-        _shadowDepthRoot = CreateFrameRoot(16);
-        _shadowColorRoot = CreateFrameRoot(60, shadow: true, snowGround: true);
-        _shadowDepthPipeline = CreateFramePipeline(_shadowDepthRoot, sky: false, depthOnly: true);
-        _shadowColorPipeline = CreateFramePipeline(_shadowColorRoot, sky: false, shadow: true);
-        _shadowNormalPipeline = CreateFramePipeline(_shadowColorRoot, sky: false, normals: true, shadow: true);
+        PrepareShadowPipelines();
         _shadowReady = true;
 
         ID3D12Resource* CreateMap(uint index)

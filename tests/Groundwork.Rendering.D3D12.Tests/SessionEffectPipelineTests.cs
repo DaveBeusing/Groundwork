@@ -15,7 +15,7 @@ public sealed partial class PresentationSmokeTests
             var pixels = RenderSessionGlobe(gpu, frame, D3D12OpticalStatus.ReadyRasterForeground);
             CloseFilteringDevice(gpu);
             return pixels;
-        }, ("Water.ps.dxil", 2), ("WaterDepth.ps.dxil", 1), ("Underwater.ps.dxil", 1));
+        }, ("Cube.ps.dxil", 4), ("Water.ps.dxil", 2), ("WaterDepth.ps.dxil", 1), ("Underwater.ps.dxil", 1));
     }
 
     [TestMethod]
@@ -47,6 +47,20 @@ public sealed partial class PresentationSmokeTests
             fixture.DrawLit(null, WithPropShadows);
             return fixture.DrawLit(null, WithPropShadows);
         }, [("PropShadow.vs.dxil", 1), ("PropShadowFade.ps.dxil", 1), ("PropShadowMask.ps.dxil", masked ? 1 : 0)]);
+
+    // Each of these pipelines has an optical peer. Terrain and its shadow also have a variant with normals.
+    [TestMethod]
+    public void WarpSessionTerrainAndPropsTakeThePipelinesOfTheLastRenderer() =>
+        VerifySessionPipelines((session, trace) =>
+        {
+            using var fixture = new PropUvFixture(true, terrain: PropShadowWall(), castsShadow: true, fade: TimeFade,
+                sceneColorOutput: new(), session: session, trace: trace, volumeForeground: true);
+            fixture.Gpu.PropFadeClockForTests = () => 0;
+            fixture.DrawLit(null, WithPropShadows);
+            fixture.Gpu.PropFadeClockForTests = () => System.Diagnostics.Stopwatch.Frequency / 2;
+            fixture.DrawLit(null, WithPropShadows);
+            return fixture.DrawLit(null, WithPropShadows);
+        }, ("Cube.ps.dxil", 4), ("ShadowTerrain.ps.dxil", 4), ("PropsColor.ps.dxil", 2), ("PropsFade.ps.dxil", 2));
 
     [TestMethod]
     public void WarpSessionPropShadowsWithAnotherSamplerKeepTheirOwnPipelines()
