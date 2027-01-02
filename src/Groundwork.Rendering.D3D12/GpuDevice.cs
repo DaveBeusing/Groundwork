@@ -228,6 +228,7 @@ internal sealed unsafe partial class GpuDevice : IDisposable
             ReleaseOpticalTarget();
             ReleaseVolumeOpticalTarget();
             ReleaseSceneColorTarget();
+            ReleaseOcclusionTarget();
             ReleaseObservedResource(_depth);
             _depth = null;
             _depthWidth = 0;
@@ -387,7 +388,7 @@ internal sealed unsafe partial class GpuDevice : IDisposable
             SkyInitializesColor: !_recordingOptical && _skyInitializesColor && frame.Scene is null && frame.Sky.HasValue && subsequent is null,
             PropMaterialConstants: hasProps && FramePropMaterialAddress != 0, Optical: _recordingOptical,
             VolumeOptical: _recordingVolumeOptical && !_recordingVolumeForeground, ForegroundReplay: _recordingForegroundReplay,
-            ForegroundWorld: _recordingVolumeForeground, SceneColor: UsesSceneColor,
+            ForegroundWorld: _recordingVolumeForeground, SceneColor: UsesSceneColor, AmbientOcclusion: PrepareAmbientOcclusion(frame),
             OutputWidth: target.Width, OutputHeight: target.Height, Rain: PrepareRain(frame),
             Water: water == WaterView.Surface, Underwater: water == WaterView.Underwater,
             CompositeOwnsOpaque: CompositeOwnsOpaque,
@@ -874,6 +875,7 @@ internal sealed unsafe partial class GpuDevice : IDisposable
         ReleaseRain();
         ReleaseSnowGround();
         ReleaseWater();
+        ReleaseAmbientOcclusion();
         ReleaseSceneOutput();
         ReleaseInterface();
         Release(_fence);
