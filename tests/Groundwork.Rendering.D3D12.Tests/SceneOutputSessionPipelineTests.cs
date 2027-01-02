@@ -97,10 +97,12 @@ public sealed partial class PresentationSmokeTests
 
     // Bark and outlined leaves of one model, with and without shadows on props.
     [TestMethod]
-    public void WarpSceneOutputSessionPropSurfacesTakeThePipelinesOfTheLastRenderer() =>
+    public void WarpSceneOutputSessionPropSurfacesTakeThePipelinesOfTheLastRenderer()
+    {
+        var textures = SurfaceTextures(true); // A session shows one set.
         VerifySessionPipelines((session, trace, last) =>
         {
-            using var fixture = SurfaceProp(0x00808080, 1, TimeFade, SurfaceForTests, leaves: LeavesForTests, session: session, trace: trace);
+            using var fixture = SurfaceProp(0x00808080, 1, TimeFade, SurfaceForTests, leaves: LeavesForTests, session: session, trace: trace, textures: textures);
             fixture.Gpu.PropFadeClockForTests = () => 0;
             fixture.DrawLit(null, Receiving);
             fixture.Gpu.PropFadeClockForTests = () => System.Diagnostics.Stopwatch.Frequency / 2;
@@ -112,6 +114,7 @@ public sealed partial class PresentationSmokeTests
         }, ("PropsSurface.ps.dxil", 2), ("PropsSurfaceFade.ps.dxil", 2), ("PropsSurfaceShadowed.ps.dxil", 2), ("PropsSurfaceShadowedFade.ps.dxil", 2),
             ("PropsLeaves.ps.dxil", 2), ("PropsLeavesFade.ps.dxil", 2), ("PropsLeavesShadowed.ps.dxil", 2), ("PropsLeavesShadowedFade.ps.dxil", 2),
             ("PropShadowLeaves.ps.dxil", 1));
+    }
 
     private static VolumeCamera Receiving(VolumeCamera camera) =>
         camera with { PropShadows = true, PropSunlight = true, PropReceiveShadows = true };
