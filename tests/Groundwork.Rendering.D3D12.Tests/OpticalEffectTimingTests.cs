@@ -12,7 +12,7 @@ public sealed partial class PresentationSmokeTests
 
     private sealed record OpticalEffect(string Name, RenderSky Sky, bool KeepsHistory = false, float Rain = 0, float Snow = 0, bool Water = false,
         bool SimpleWater = false, bool SunnyWater = false, bool SeabedLight = false, bool Spray = false, bool Ground = false, bool Grain = false, bool Rock = false, bool Occlusion = false, bool Temporal = false, bool Shadow = false, Vector2? Smoke = null, int Smokes = 1, bool Textures = false, bool Lightning = false, bool Scattered = false, bool Small = false, bool Deep = false, bool Wet = false, bool NearLight = false, RenderImage? Image = null, bool Particles = false, bool Large = false, bool Engines = false,
-        bool Lamps = false, bool LampShadows = false);
+        bool Lamps = false, bool LampShadows = false, bool Reflections = false);
 
     private sealed record OpticalEffectTiming(string View, string Effect, int Width, int Height, double MedianMicroseconds,
         double P95Microseconds, double MedianAboveAirMicroseconds, double[] Microseconds, SkyGpuCloudPasses MedianCloudPasses,
@@ -52,7 +52,7 @@ public sealed partial class PresentationSmokeTests
             Assert.AreEqual("warp", report.RootElement.GetProperty("adapterKind").GetString());
             var timings = report.RootElement.GetProperty("timings").EnumerateArray().ToArray();
             // Five globe views include temporal layers; closed ice, lake, grain and cliffs add four rows.
-            Assert.HasCount(53 + 5 * 4 + 4, timings);
+            Assert.HasCount(55 + 5 * 4 + 4, timings);
             foreach (var timing in timings)
             {
                 var effect = timing.GetProperty("Effect").GetString()!;
@@ -70,7 +70,7 @@ public sealed partial class PresentationSmokeTests
                     timing.GetProperty("MedianRainMicroseconds").GetDouble() > 0, effect);
                 Assert.AreEqual(effect == "layers-lightning", timing.GetProperty("MedianLightningMicroseconds").GetDouble() > 0, effect);
                 Assert.AreEqual(effect.Contains("smoke", StringComparison.Ordinal), timing.GetProperty("MedianSmokeMicroseconds").GetDouble() > 0, effect);
-                Assert.AreEqual(effect.Contains("water", StringComparison.Ordinal),
+                Assert.AreEqual(effect.Contains("water", StringComparison.Ordinal) || effect == "layers-wet-mirror",
                     timing.GetProperty("MedianWaterMicroseconds").GetDouble() > 0, effect);
                 Assert.AreEqual(effect.EndsWith("-haze", StringComparison.Ordinal), timing.GetProperty("MedianHazeMicroseconds").GetDouble() > 0, effect);
                 Assert.AreEqual(effect.StartsWith("layers-particles", StringComparison.Ordinal), timing.GetProperty("MedianParticlesMicroseconds").GetDouble() > 0, effect);
@@ -204,9 +204,12 @@ public sealed partial class PresentationSmokeTests
                     Sunlight = effect.Shadow ? down.Sunlight!.Value with { Direction = effect.Sky.SunDirection } : down.Sunlight,
                     Sky = effect.Sky with { Forward = down.Forward, Up = down.Up } }
                 : camera with
-                { Sky = effect.Sky, Particles = effect.Particles ? NextParticles(effect.Large) : null, Rain = effect.Rain > 0 ? NaturalRain(camera, effect.Rain) with { Snow = effect.Snow } : null,
+                { Sky = effect.Sky, Particles = effect.Particles ? NextParticles(effect.Large) : null, Rain = effect.Rain > 0 ? NaturalRain(camera, effect.Rain) with { Snow = effect.Snow } :
+                        effect.Wet ? NaturalRain(camera, 0) with { GroundWet = 1, GroundReflections = effect.Reflections } : null,
+                    TerrainGrain = effect.Grain || camera.TerrainGrain,
+                    Sunlight = effect.Wet ? down.Sunlight!.Value with { Direction = effect.Sky.SunDirection } : camera.Sunlight,
                     Water = effect.Spray ? SprayingWater(camera, -.4f) : effect.Water ? NaturalWater(camera, .5) with
-                        { Simple = effect.SimpleWater, SeabedLight = effect.SeabedLight, Sunlight = effect.SunnyWater ? WaterSunlight(camera) : null } : null,
+                        { Simple = effect.SimpleWater, SeabedLight = effect.SeabedLight, Reflections = effect.Reflections, Sunlight = effect.SunnyWater ? WaterSunlight(camera) : null } : null,
                     CloudShadows = effect.Shadow ? new(1) : null,
                     Lightning = effect.Lightning ? Strike(camera) : null,
                     Smokes = effect.Smoke is { } radii ? Smokes(camera, radii, effect.Smokes) : null,
@@ -520,6 +523,8 @@ public sealed partial class PresentationSmokeTests
             new("clouds-reduced-water", WithReducedClouds(clouds), Water: true),
             new("clouds-reduced-water-sun", WithReducedClouds(clouds), Water: true, SunnyWater: true),
             new("clouds-reduced-water-seabed", WithReducedClouds(clouds), Water: true, SunnyWater: true, SeabedLight: true),
+            // Minus the row with the sun: the cost of the reflection, with the levels of the scene.
+            new("clouds-reduced-water-mirror", WithReducedClouds(clouds), Water: true, SunnyWater: true, Reflections: true),
             new("clouds-reduced-water-spray", WithReducedClouds(clouds), Water: true, SunnyWater: true, Spray: true),
             new("clouds-reduced-water-simple", WithReducedClouds(clouds), Water: true, SimpleWater: true),
             new("layers", layers),
@@ -528,6 +533,8 @@ public sealed partial class PresentationSmokeTests
             new("layers-rain", layers, Rain: .5f),
             new("layers-rain-heavy", layers, Rain: 1),
             new("layers-snow-heavy", layers, Rain: 1, Snow: 1),
+            // Soaked open ground with puddles reflects the scene. The difference to zero is the whole cost beyond the terrain.
+            new("layers-wet-mirror", layers, Wet: true, Grain: true, Reflections: true),
             new("layers-lightning", layers, Lightning: true),
             // Distance and radius: one cloud over half of the image, and the burst of an explosion 30 m away.
             new("layers-smoke", layers, Smoke: new(12, 13)),

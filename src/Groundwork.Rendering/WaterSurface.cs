@@ -136,7 +136,8 @@ internal static class WaterSurface
     // Mean square slope of a storm. Cox and Munk give about 0.06 for 11 m/s.
     private const float StormVariance = 0.055f;
     // Half the refractive index step of water, and the smallest spread of the glint.
-    private const float Normal = 0.02f, SmoothVariance = 0.0006f;
+    private const float Normal = 0.02f;
+    internal const float SmoothVariance = 0.0006f;
     // Ripples shorter than all waves. Single ones would sparkle from frame to frame, so they only roughen the surface.
     private const float RippleVariance = 0.029f;
     // The simple sea has fewer waves, in the places of the longer ones.
@@ -423,7 +424,8 @@ internal static class WaterSurface
 
     /// <summary>The surface seen from above. Null where the ray misses the water or something stands in front of it.</summary>
     /// <param name="sceneDepth">Depth of the scene behind it, one without a surface.</param>
-    internal static WaterPixel? Above(in WaterConstants water, float x, float y, float sceneDepth)
+    /// <param name="mirror">The scene without water, for its reflection. Null leaves the computed sky alone.</param>
+    internal static WaterPixel? Above(in WaterConstants water, float x, float y, float sceneDepth, SceneReflectionImage? mirror = null)
     {
         if (!(water.Altitude >= 0))
             return null;
@@ -465,10 +467,15 @@ internal static class WaterSurface
         cover *= shore;
         color = Vector3.Lerp(color, white, cover);
         keep *= 1 - cover;
+        // The reflected scene takes the place of the sky.
+        var seen = mirror is null ? Vector4.Zero : mirror.Read(water, x, y, direction, distance, viewDepth, normal, reflected, variance) *
+            (fresnel * (1 - foam) * (1 - cover));
+        color -= sky * seen.W;
 
-        // The scene behind already carries the fog of its own distance, which is close to this one where it shows.
+        // The scene behind already carries the fog of its own distance, which is close to this one where it shows. The reflected
+        // scene carries the fog of its own distance too, which is about as long as the way over the water.
         var fog = water.FogOpacity * Math.Clamp((viewDepth - water.FogStart) * water.FogScale, 0, 1);
-        color = color * (1 - fog) + water.Fog * fog * (Vector3.One - keep);
+        color = color * (1 - fog) + water.Fog * fog * (Vector3.One - keep - new Vector3(seen.W)) + seen.AsVector3();
         return new(color, keep, Math.Clamp(water.DepthScale - water.DepthOffset / viewDepth, 0, LastDepth));
     }
 

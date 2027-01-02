@@ -68,6 +68,10 @@ public readonly record struct RenderRain(float Strength, Vector3 East, Vector3 U
     /// and holds puddles. It does not depend on <see cref="Strength"/>, so the host can let the ground dry after the rain.</summary>
     public float GroundWet { get; init; }
 
+    /// <summary>Wet ground and puddles show the scene around them instead of <see cref="Light"/> alone. It follows rays over the
+    /// image on screen. What the image does not show keeps that light. An opt-in preview without a qualified GPU time.</summary>
+    public bool GroundReflections { get; init; }
+
     internal bool IsValid => GroundSnow is >= 0 and <= 1 && GroundWet is >= 0 and <= 1 && Strength is >= 0 and <= 1 && Snow is >= 0 and <= 1 && Ground is not null &&
         Near(East.LengthSquared(), 1) && Near(Up.LengthSquared(), 1) && Near(Vector3.Dot(East, Up), 0) &&
         Within(EyeMeters, -MaximumEyeMeters, MaximumEyeMeters) && Within(Light, 0, MaximumRadiance) &&

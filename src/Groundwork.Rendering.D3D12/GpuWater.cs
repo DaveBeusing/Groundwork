@@ -11,6 +11,7 @@ internal sealed unsafe partial class GpuDevice
 
     private const int WaterConstantStride = 1280;
     private const DXGI_FORMAT OpticalSceneFormat = DXGI_FORMAT.DXGI_FORMAT_R32G32B32A32_FLOAT;
+    private readonly record struct WaterDrawConstants(float FogAmount, float NearPlane, int Width, int Height);
     private ID3D12RootSignature* _waterRoot;
     private ID3D12PipelineState* _waterPipeline;
     private ID3D12PipelineState* _waterOpticalPipeline;
@@ -145,18 +146,19 @@ internal sealed unsafe partial class GpuDevice
         }
     }
 
-    private void DrawWater(ID3D12GraphicsCommandList* commands, GpuTarget target, D3D12_CPU_DESCRIPTOR_HANDLE rtv, bool simple, bool optical)
+    private void DrawWater(ID3D12GraphicsCommandList* commands, GpuTarget target, D3D12_CPU_DESCRIPTOR_HANDLE rtv, bool simple, bool optical, float near)
     {
         ObserveUse(target.Buffer);
         if (optical) ObserveUse(_opticalColor);
         // The composite adds the fog of the optical target later.
-        DrawWaterColor(commands, target, rtv, WaterPipeline(simple, optical), optical ? 0 : 1);
+        DrawWaterColor(commands, target, rtv, !_recordingMirror ? WaterPipeline(simple, optical) : optical ? _mirrorWaterOpticalPipeline : _mirrorWaterPipeline,
+            optical ? 0 : 1, near);
     }
 
     private void DrawUnderwater(ID3D12GraphicsCommandList* commands, GpuTarget target)
     {
         ObserveUse(target.Buffer);
-        DrawWaterColor(commands, target, target.Rtv, _underwaterPipeline, 0);
+        DrawWaterColor(commands, target, target.Rtv, _underwaterPipeline, 0, 0);
     }
 
     // One triangle for each surface, limited to the pixels that it can cover. They never overlap in space.
@@ -176,7 +178,7 @@ internal sealed unsafe partial class GpuDevice
     }
 
     private void DrawWaterColor(ID3D12GraphicsCommandList* commands, GpuTarget target, D3D12_CPU_DESCRIPTOR_HANDLE rtv,
-        ID3D12PipelineState* pipeline, float fog)
+        ID3D12PipelineState* pipeline, float fog, float near)
     {
         ObserveUse(_depth);
         BindFrameRaster(commands, target);
@@ -187,10 +189,19 @@ internal sealed unsafe partial class GpuDevice
         var heap = _sceneColorSrv;
         commands->SetDescriptorHeaps(1, &heap);
         BindWater(commands, pipeline);
-        commands->SetGraphicsRoot32BitConstants(1, 1, &fog, 0);
+        var constants = new WaterDrawConstants(fog, near, target.Width, target.Height);
+        commands->SetGraphicsRoot32BitConstants(1, (uint)(sizeof(WaterDrawConstants) / sizeof(uint)), &constants, 0);
+        var increment = _device->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE.D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
         var depth = heap->GetGPUDescriptorHandleForHeapStart();
-        depth.ptr += _device->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE.D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
+        depth.ptr += increment;
         commands->SetGraphicsRootDescriptorTable(2, depth);
+        if (_recordingMirror)
+        {
+            ObserveUse(_mirrorDepth);
+            ObserveUse(_mirrorColor);
+            depth.ptr += (WaterMirror - 1) * increment;
+            commands->SetGraphicsRootDescriptorTable(5, depth);
+        }
         BindWaterCloudShadow(commands, 3);
         DrawWaterSurfaces(commands, target);
         RecordTransition(commands, _depth, D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE,
@@ -232,8 +243,9 @@ internal sealed unsafe partial class GpuDevice
         scene.ptr += OpticalFirstDescriptor * _device->GetDescriptorHandleIncrementSize(
             D3D12_DESCRIPTOR_HEAP_TYPE.D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
         commands->SetGraphicsRootDescriptorTable(2, scene);
-        // The copy reads no cloud shadow, but the table of the water before it belongs to another heap.
+        // The copy reads neither cloud shadow nor reflection, but the tables of the water before it belong to another heap.
         commands->SetGraphicsRootDescriptorTable(4, scene);
+        if (_recordingMirror) commands->SetGraphicsRootDescriptorTable(5, scene);
         commands->DrawInstanced(3, 1, 0, 0);
         commands->OMSetRenderTargets(0, null, false, null);
         RecordTransition(commands, _opticalColor, D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE,
@@ -321,7 +333,7 @@ internal sealed unsafe partial class GpuDevice
             // The depth of the scene, or for the copy the optical color and the depth.
             NumDescriptors = 2,
         };
-        D3D12_ROOT_PARAMETER* parameters = stackalloc D3D12_ROOT_PARAMETER[5];
+        D3D12_ROOT_PARAMETER* parameters = stackalloc D3D12_ROOT_PARAMETER[6];
         parameters[0] = new()
         {
             ParameterType = D3D12_ROOT_PARAMETER_TYPE.D3D12_ROOT_PARAMETER_TYPE_CBV,
@@ -330,7 +342,7 @@ internal sealed unsafe partial class GpuDevice
         parameters[1] = new()
         {
             ParameterType = D3D12_ROOT_PARAMETER_TYPE.D3D12_ROOT_PARAMETER_TYPE_32BIT_CONSTANTS,
-            Constants = new() { ShaderRegister = 1, Num32BitValues = 1 },
+            Constants = new() { ShaderRegister = 1, Num32BitValues = (uint)(sizeof(WaterDrawConstants) / sizeof(uint)) },
             ShaderVisibility = D3D12_SHADER_VISIBILITY.D3D12_SHADER_VISIBILITY_PIXEL,
         };
         parameters[2] = new()
@@ -354,7 +366,31 @@ internal sealed unsafe partial class GpuDevice
             DescriptorTable = new() { NumDescriptorRanges = 1, pDescriptorRanges = &cloudShadow },
             ShaderVisibility = D3D12_SHADER_VISIBILITY.D3D12_SHADER_VISIBILITY_PIXEL,
         };
-        var description = new D3D12_ROOT_SIGNATURE_DESC { NumParameters = 5, pParameters = parameters };
+        var mirror = new D3D12_DESCRIPTOR_RANGE
+        {
+            RangeType = D3D12_DESCRIPTOR_RANGE_TYPE.D3D12_DESCRIPTOR_RANGE_TYPE_SRV, NumDescriptors = 2, BaseShaderRegister = 2,
+        };
+        parameters[5] = new()
+        {
+            ParameterType = D3D12_ROOT_PARAMETER_TYPE.D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE,
+            DescriptorTable = new() { NumDescriptorRanges = 1, pDescriptorRanges = &mirror },
+            ShaderVisibility = D3D12_SHADER_VISIBILITY.D3D12_SHADER_VISIBILITY_PIXEL,
+        };
+        var sampler = new D3D12_STATIC_SAMPLER_DESC
+        {
+            Filter = D3D12_FILTER.D3D12_FILTER_MIN_MAG_MIP_LINEAR,
+            AddressU = D3D12_TEXTURE_ADDRESS_MODE.D3D12_TEXTURE_ADDRESS_MODE_CLAMP,
+            AddressV = D3D12_TEXTURE_ADDRESS_MODE.D3D12_TEXTURE_ADDRESS_MODE_CLAMP,
+            AddressW = D3D12_TEXTURE_ADDRESS_MODE.D3D12_TEXTURE_ADDRESS_MODE_CLAMP,
+            ComparisonFunc = D3D12_COMPARISON_FUNC.D3D12_COMPARISON_FUNC_NEVER,
+            MaxLOD = MirrorLevels,
+            ShaderRegister = 1,
+            ShaderVisibility = D3D12_SHADER_VISIBILITY.D3D12_SHADER_VISIBILITY_PIXEL,
+        };
+        var description = new D3D12_ROOT_SIGNATURE_DESC
+        {
+            NumParameters = 6, pParameters = parameters, NumStaticSamplers = 1, pStaticSamplers = &sampler,
+        };
         ID3DBlob* blob = null;
         ID3DBlob* error = null;
         try

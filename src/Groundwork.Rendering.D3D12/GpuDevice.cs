@@ -234,6 +234,7 @@ internal sealed unsafe partial class GpuDevice : IDisposable
             ReleaseSceneColorTarget();
             ReleaseOcclusionTarget();
             ReleaseNearLightTarget();
+            ReleaseMirrorTextures();
             ReleaseTemporalImages();
             ReleaseObservedResource(_depth);
             _depth = null;
@@ -374,6 +375,7 @@ internal sealed unsafe partial class GpuDevice : IDisposable
         var terrainAppearance = PrepareFrameTerrainMaterials(frame.Scene is { World.IsIdentity: true }, shadows.Constants.Enabled,
             prepareSingleAxis: frame.Sky is null, props: hasProps);
         var water = PrepareWater(frame);
+        PrepareMirror(sceneTarget, frame, water, subsequent.HasValue);
         _recordingCloudShadow = PrepareCloudShadow(frame);
         PreparePropWind(frame.Scene);
         PrepareImageEffects(sceneTarget, frame);
@@ -413,7 +415,8 @@ internal sealed unsafe partial class GpuDevice : IDisposable
             Spray: water == WaterView.Surface && PrepareSpray(frame, sceneTarget),
             Particles: PrepareParticles(frame),
             Plumes: PreparePlumes(frame),
-            Haze: water != WaterView.Underwater && !subsequent.HasValue && PrepareHaze(frame));
+            Haze: water != WaterView.Underwater && !subsequent.HasValue && PrepareHaze(frame),
+            Mirror: _recordingMirror, GroundMirror: _recordingGroundMirror);
         // An interface covers the scene, so its buffer is no source for the next frame.
         var reusableColor = _recordingOptical || UsesSceneColor || shape.UserInterface ? null : ReusableAtlasColor(target, frame, shape, damageReadbackForTests);
         // A rebuilt cascade must run even when a physical back buffer still
@@ -913,6 +916,7 @@ internal sealed unsafe partial class GpuDevice : IDisposable
         ReleaseLampShadows();
         ReleasePlanetLight();
         ReleaseWater();
+        ReleaseMirror();
         ReleaseAmbientOcclusion();
         ReleaseNearLight();
         ReleaseTemporalAntialiasing();
