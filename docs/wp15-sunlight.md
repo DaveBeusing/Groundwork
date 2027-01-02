@@ -11,6 +11,13 @@ present, the terrain RGB is multiplied by ambient plus direct Lambert light,
 then Package E fog is applied. Alpha and depth are unchanged. The sky remains
 a background pass.
 
+Terrain and props with a material take the direct light through a BRDF whose
+diffuse part is the color divided by pi, while ambient light keeps the plain
+gain. The same color is then about a third as bright in the sun as without a
+material, and its shadows are pale. `RenderSunlight.FullOnMaterials` scales the
+direct light of these draws by pi on the CPU. It is off by default, changes no
+shader and costs no GPU time. Lamps are not affected.
+
 The volume path stores the unit normal as three signed 10-bit integers scaled
 by 511, with two spare bits. Component rounding gives a vector error of at
 most sqrt(3)/1022 before renormalization, or at most 0.10 degrees of angular
